@@ -1,0 +1,84 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-wemove}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wemove}
+      POSTGRES_DB: ${POSTGRES_DB:-wemove}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-wemove} -d ${POSTGRES_DB:-wemove}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      DATABASE_URL: postgres://${POSTGRES_USER:-wemove}:${POSTGRES_PASSWORD:-wemove}@db:5432/${POSTGRES_DB:-wemove}
+      REDIS_URL: redis://redis:6379
+      AUTH_SECRET: ${AUTH_SECRET:-change-me-to-a-long-random-string-at-least-32-chars}
+      ADMIN_USERNAMES: ${ADMIN_USERNAMES:-admin}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      BRAND_NAME: ${BRAND_NAME:-WeMove}
+      BRAND_TAGLINE: ${BRAND_TAGLINE:-Safer journeys. Shared value.}
+      BRAND_LEGAL_ENTITY: ${BRAND_LEGAL_ENTITY:-WeMove Mobility Ltd}
+      BRAND_PRIMARY: ${BRAND_PRIMARY:-15 118 110}
+      BRAND_PRIMARY_FG: ${BRAND_PRIMARY_FG:-255 255 255}
+      BRAND_SECONDARY: ${BRAND_SECONDARY:-245 158 11}
+      BRAND_SOFT: ${BRAND_SOFT:-236 253 245}
+      BRAND_LOGO_URL: ${BRAND_LOGO_URL:-}
+      SMART_SOS_BASE_URL: ${SMART_SOS_BASE_URL:-}
+      SMART_SOS_API_KEY: ${SMART_SOS_API_KEY:-}
+      SMART_SOS_WEBHOOK_SECRET: ${SMART_SOS_WEBHOOK_SECRET:-}
+      SMART_SOS_WEBHOOK_PATH: ${SMART_SOS_WEBHOOK_PATH:-/api/webhooks/smart-sos}
+      SMART_SOS_APP_ID: ${SMART_SOS_APP_ID:-wemove}
+      SMART_SOS_DEFAULT_CALLBACK_URL: ${SMART_SOS_DEFAULT_CALLBACK_URL:-http://localhost:3000/api/webhooks/smart-sos}
+      SMART_SOS_ENABLED: ${SMART_SOS_ENABLED:-false}
+      SMART_SOS_MOCK: ${SMART_SOS_MOCK:-true}
+      SMART_SOS_TIMEOUT_MS: ${SMART_SOS_TIMEOUT_MS:-8000}
+      SMART_SOS_POST_END_UPLOAD_WINDOW_MINUTES: ${SMART_SOS_POST_END_UPLOAD_WINDOW_MINUTES:-15}
+      MAPBOX_TOKEN: ${MAPBOX_TOKEN:-}
+      NEXT_PUBLIC_MAPBOX_TOKEN: ${NEXT_PUBLIC_MAPBOX_TOKEN:-}
+      REPLICATE_API_TOKEN: ${REPLICATE_API_TOKEN:-}
+      PAYMENTS_PROVIDER: ${PAYMENTS_PROVIDER:-mock}
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+      PAYSTACK_PUBLIC_KEY: ${PAYSTACK_PUBLIC_KEY:-}
+      PAYSTACK_BASE_URL: ${PAYSTACK_BASE_URL:-https://api.paystack.co}
+      FLUTTERWAVE_SECRET_KEY: ${FLUTTERWAVE_SECRET_KEY:-}
+      FLUTTERWAVE_WEBHOOK_HASH: ${FLUTTERWAVE_WEBHOOK_HASH:-}
+      FLUTTERWAVE_BASE_URL: ${FLUTTERWAVE_BASE_URL:-https://api.flutterwave.com/v3}
+      PILOT_STATE: ${PILOT_STATE:-Lagos}
+      PILOT_CURRENCY: ${PILOT_CURRENCY:-NGN}
+      SEED_ON_START: ${SEED_ON_START:-true}
+
+volumes:
+  pgdata:

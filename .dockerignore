@@ -1,0 +1,12 @@
+node_modules
+.next
+.git
+.gitignore
+.freebuff
+.cloud-attachments
+.env
+.env*.local
+coverage
+tests
+README.md
+*.log
