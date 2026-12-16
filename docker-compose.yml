@@ -6,8 +6,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-wemove}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wemove}
       POSTGRES_DB: ${POSTGRES_DB:-wemove}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+    # No host port: only the app reaches the database over the internal Compose network.
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -20,8 +19,7 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     command: ["redis-server", "--save", "", "--appendonly", "no"]
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
+    # No host port: only the app reaches Redis over the internal Compose network.
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
