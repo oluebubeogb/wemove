@@ -1,8 +1,9 @@
 {
   "name": "wemove",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "private": true,
   "description": "WeMove - cashless, security-led, EV-only mobility platform",
+  "license": "MIT",
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 3000",
     "build": "next build",
