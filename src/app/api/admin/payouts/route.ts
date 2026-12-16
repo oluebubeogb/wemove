@@ -14,7 +14,7 @@ export const GET = api(async () => {
   const payables = await many(
     `SELECT la.owner_id AS user_id, u.full_name, u.username,
             (COALESCE(SUM(CASE WHEN le.direction='credit' THEN le.amount_minor ELSE -le.amount_minor END),0)) AS payable_minor
-     FROM ledger_accounts la JOIN ledger_entries le ON le.account_id = la.id JOIN users u ON u.id = la.owner_id
+     FROM ledger_accounts la JOIN ledger_entries le ON le.account_id = la.id JOIN users u ON u.id::text = la.owner_id
      WHERE la.code LIKE 'driver_payable:%' GROUP BY la.owner_id, la.id, u.full_name, u.username ORDER BY payable_minor DESC`
   );
   return { payouts, payables: payables.map((p) => ({ ...p, payable_minor: Number(p.payable_minor) })) };
