@@ -76,9 +76,10 @@ export const GET = api(async () => {
   checks.push({ name: "Government tax liabilities tracked by jurisdiction", ok: true, detail: govt.map((g) => `${g.jurisdiction}: ${g.balance} minor units outstanding`).join("; ") || "No tax liabilities yet", severity: "info" });
 
   const daily = await many(
-    `SELECT to_char(COALESCE(b.completed_at, b.updated_at), 'YYYY-MM-DD') AS day,
+    `SELECT to_char(COALESCE(t.completed_at, b.updated_at), 'YYYY-MM-DD') AS day,
             COUNT(*) AS trips, SUM(b.total_minor) AS total_minor, SUM(b.carbon_applied_minor) AS carbon_minor, SUM(b.payable_minor) AS payable_minor
-     FROM bookings b WHERE b.status = 'settled' AND b.completed_at IS NOT NULL
+     FROM bookings b JOIN trips t ON t.id = b.trip_id
+     WHERE b.status = 'settled' AND t.completed_at IS NOT NULL
      GROUP BY 1 ORDER BY 1 DESC LIMIT 14`
   );
 

@@ -40,9 +40,10 @@ export default async function GovernmentPage() {
       "SELECT id, jurisdiction, period_start, period_end, amount_minor, status, bank_ref, created_at FROM govt_remittances ORDER BY created_at DESC LIMIT 20"
     ),
     many<{ day: string; trips: string; gross: string; carbon: string; benefit: string }>(
-      `SELECT to_char(COALESCE(completed_at, created_at), 'YYYY-MM-DD') AS day, COUNT(*) AS trips,
-              COALESCE(SUM(total_minor),0) AS gross, COALESCE(SUM(carbon_applied_minor),0) AS carbon, COALESCE(SUM(payable_minor),0) AS benefit
-       FROM bookings WHERE status = 'settled' AND completed_at IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 14`
+      `SELECT to_char(COALESCE(t.completed_at, b.created_at), 'YYYY-MM-DD') AS day, COUNT(*) AS trips,
+              COALESCE(SUM(b.total_minor),0) AS gross, COALESCE(SUM(b.carbon_applied_minor),0) AS carbon, COALESCE(SUM(b.payable_minor),0) AS benefit
+       FROM bookings b JOIN trips t ON t.id = b.trip_id
+       WHERE b.status = 'settled' AND t.completed_at IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 14`
     ),
     one<{ trips: string; drivers: string; passengers: string; vehicles: string; carbon_used: string }>(
       `SELECT (SELECT COUNT(*) FROM bookings WHERE status = 'settled') AS trips,
