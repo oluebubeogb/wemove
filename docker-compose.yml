@@ -37,7 +37,8 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "${APP_PORT:-3000}:3000"
+      # Host port is configurable via APP_PORT to avoid clashes with other services on the server.
+      - "${APP_PORT:-3001}:3000"
     environment:
       APP_URL: ${APP_URL:-http://localhost:3000}
       DATABASE_URL: postgres://${POSTGRES_USER:-wemove}:${POSTGRES_PASSWORD:-wemove}@db:5432/${POSTGRES_DB:-wemove}
