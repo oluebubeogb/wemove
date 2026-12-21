@@ -215,6 +215,7 @@ function programmePotential(p: ProgrammeRow | null, totalMinor: number, jurisdic
 /** Quote preview for the booking screen. Does not reserve budget or credits. */
 export async function previewQuote(user: AuthUser, input: BookingInput) {
   validateBookingInput(input);
+  if (input.womenConnect && user.gender !== "female") throw badRequest("Women Connect is only available for female users.");
   const ctx = await buildFareContext({ query }, user.id, input);
   let programme: { id: string; name: string; sponsor: string; potentialMinor: number; availableMinor: number } | null = null;
   let benefitMinor = 0;
@@ -271,6 +272,7 @@ export type CreateBookingResult = {
 
 export async function createBooking(user: AuthUser, input: BookingInput): Promise<CreateBookingResult> {
   validateBookingInput(input);
+  if (input.womenConnect && user.gender !== "female") throw badRequest("Women Connect is only available for female users.");
   const pooled = input.category !== "Go" && input.pooled !== false;
   if (input.category !== "Go" && !input.poolConsent?.accepted) {
     throw badRequest("Shared rides need explicit pooling consent");

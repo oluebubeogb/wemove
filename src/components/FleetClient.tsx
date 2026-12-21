@@ -57,8 +57,7 @@ export default function FleetClient({ vehicles, drivers, canManage }: { vehicles
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Fleet &amp; vehicles</h1>
-          <p className="muted mt-1">Register EVs owned by individuals, investors or cooperative societies. Inspections are a hard gate for assignments.</p>
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><Car className="h-6 w-6 text-brand" /> Fleet &amp; vehicles</h1>
         </div>
         {canManage ? <Button onClick={() => setShowAdd((s) => !s)}><Plus className="h-4 w-4" /> {showAdd ? "Close form" : "Add EV"}</Button> : null}
       </div>

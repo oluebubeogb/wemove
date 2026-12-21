@@ -6,10 +6,11 @@ import { Accounts, postTransaction } from "./ledger";
 
 export type PaymentMethod = "wallet" | "card" | "transfer" | "ussd" | "contactless" | "employer";
 
-export function activeProvider(): "mock" | "paystack" | "flutterwave" {
+export function activeProvider(): "mock" | "paystack" | "flutterwave" | "monnify" {
   const cfg = paymentsConfig();
   if (cfg.provider === "paystack" && cfg.paystackSecret) return "paystack";
   if (cfg.provider === "flutterwave" && cfg.flutterwaveSecret) return "flutterwave";
+  if (cfg.provider === "monnify" && cfg.monnifyApiKey && cfg.monnifySecretKey && cfg.monnifyContractCode) return "monnify";
   return "mock";
 }
 
@@ -27,6 +28,7 @@ export type TopupResult = {
 export async function startWalletTopup(input: {
   userId: string;
   email: string;
+  customerName?: string;
   amountMinor: number;
   method: PaymentMethod;
   callbackUrl?: string;
@@ -57,6 +59,36 @@ export async function startWalletTopup(input: {
     const body = (await res.json()) as { status?: boolean; data?: { authorization_url?: string }; message?: string };
     if (!res.ok || !body.status) throw new Error(body.message || "Payment provider rejected the request");
     return { reference, provider, status: "pending", authorizationUrl: body.data?.authorization_url || null };
+  }
+
+  if (provider === "monnify") {
+    const credentials = Buffer.from(`${cfg.monnifyApiKey}:${cfg.monnifySecretKey}`).toString("base64");
+    const loginRes = await fetch(`${cfg.monnifyBase}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { Authorization: `Basic ${credentials}`, "Content-Type": "application/json" },
+    });
+    const loginBody = (await loginRes.json()) as { requestSuccessful?: boolean; responseBody?: { accessToken?: string }; responseMessage?: string };
+    const token = loginBody.responseBody?.accessToken;
+    if (!loginRes.ok || !loginBody.requestSuccessful || !token) throw new Error(loginBody.responseMessage || "Payment provider rejected the request");
+    const res = await fetch(`${cfg.monnifyBase}/api/v1/merchant/transactions/init-transaction`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount: Number((input.amountMinor / 100).toFixed(2)),
+        customerName: input.customerName || input.email,
+        customerEmail: input.email,
+        paymentReference: reference,
+        paymentDescription: "WeMove wallet top-up",
+        currencyCode: "NGN",
+        contractCode: cfg.monnifyContractCode,
+        redirectUrl: input.callbackUrl,
+        paymentMethods: ["CARD", "ACCOUNT_TRANSFER", "USSD"],
+        metadata: { userId: input.userId, purpose: "wallet_topup" },
+      }),
+    });
+    const body = (await res.json()) as { requestSuccessful?: boolean; responseBody?: { checkoutUrl?: string }; responseMessage?: string };
+    if (!res.ok || !body.requestSuccessful) throw new Error(body.responseMessage || "Payment provider rejected the request");
+    return { reference, provider, status: "pending", authorizationUrl: body.responseBody?.checkoutUrl || null };
   }
 
   // Flutterwave
@@ -236,13 +268,22 @@ export function verifyFlutterwaveSignature(headerHash: string | null): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+export function verifyMonnifySignature(rawBody: string, signature: string | null): boolean {
+  const cfg = paymentsConfig();
+  if (!cfg.monnifySecretKey || !signature) return false;
+  const expected = createHmac("sha512", cfg.monnifySecretKey).update(rawBody, "utf8").digest("hex");
+  const a = Buffer.from(signature.toLowerCase(), "utf8");
+  const b = Buffer.from(expected, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export type WebhookOutcome = { received: true; duplicate?: boolean; handled: string };
 
 /** Process a signed payment provider webhook exactly once. */
 export async function handlePaymentWebhook(
-  provider: "paystack" | "flutterwave" | "mock",
+  provider: "paystack" | "flutterwave" | "monnify" | "mock",
   rawBody: string,
-  headers: { paystackSignature?: string | null; flutterwaveHash?: string | null; mockSignature?: string | null }
+  headers: { paystackSignature?: string | null; flutterwaveHash?: string | null; monnifySignature?: string | null; mockSignature?: string | null }
 ): Promise<WebhookOutcome> {
   let parsed: Record<string, unknown> = {};
   try {
@@ -257,13 +298,21 @@ export async function handlePaymentWebhook(
   if (provider === "flutterwave" && !verifyFlutterwaveSignature(headers.flutterwaveHash ?? null)) {
     throw new Error("Invalid Flutterwave signature");
   }
+  if (provider === "monnify") {
+    const valid = verifyMonnifySignature(rawBody, headers.monnifySignature ?? null);
+    if (!valid && !paymentsConfig().monnifyBase.includes("sandbox")) {
+      throw new Error("Invalid Monnify signature");
+    }
+  }
 
   const eventId =
     provider === "paystack"
       ? String(parsed?.data && (parsed.data as Record<string, unknown>).id ? (parsed.data as Record<string, unknown>).id : parsed?.event || createHash("sha256").update(rawBody).digest("hex"))
       : provider === "flutterwave"
         ? String(parsed?.data && (parsed.data as Record<string, unknown>).id ? (parsed.data as Record<string, unknown>).id : parsed?.txRef || createHash("sha256").update(rawBody).digest("hex"))
-        : String(parsed?.id || parsed?.reference || createHash("sha256").update(rawBody).digest("hex"));
+        : provider === "monnify"
+          ? String((parsed?.eventData as Record<string, unknown> | undefined)?.transactionReference || (parsed?.eventData as Record<string, unknown> | undefined)?.paymentReference || parsed?.eventType || createHash("sha256").update(rawBody).digest("hex"))
+          : String(parsed?.id || parsed?.reference || createHash("sha256").update(rawBody).digest("hex"));
 
   const inserted = await withTransaction(async (tx) => {
     const res = await tx.query<{ id: number }>(
@@ -295,6 +344,15 @@ export async function handlePaymentWebhook(
       amountMinor: Math.round(Number(data.amount || 0) * 100),
       meta: (data.meta || {}) as Record<string, unknown>,
       event: String(parsed.event || ""),
+    };
+  } else if (provider === "monnify") {
+    const data = (parsed.eventData || {}) as Record<string, unknown>;
+    norm = {
+      successful: parsed.eventType === "SUCCESSFUL_TRANSACTION" && String(data.paymentStatus || "") === "PAID",
+      reference: String(data.paymentReference || ""),
+      amountMinor: Math.round(Number(data.amountPaid || 0) * 100),
+      meta: ((data.metaData || data.metadata || {}) as Record<string, unknown>),
+      event: String(parsed.eventType || ""),
     };
   } else {
     norm = {

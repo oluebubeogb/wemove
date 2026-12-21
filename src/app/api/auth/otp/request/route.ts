@@ -17,5 +17,5 @@ export const POST = api(async () => {
     // Plug an SMS provider here. Until then, codes are only logged server-side.
     console.log(`[otp] would send code to ${user.phone.slice(0, 6)}***`);
   }
-  return { sent: true, sandbox: !smsConfigured, devCode: smsConfigured ? undefined : code, message: smsConfigured ? "OTP sent by SMS" : "Sandbox mode: use the displayed code" };
+  return { sent: true, sandbox: !smsConfigured, devCode: smsConfigured ? undefined : code, message: smsConfigured ? "OTP sent by SMS" : "Use the displayed code." };
 });

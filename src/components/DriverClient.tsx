@@ -83,8 +83,7 @@ export default function DriverClient(props: Props) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Driver</h1>
-          <p className="muted mt-1">EV-only. Publish your corridor, accept same-route or on-demand trips, verify boarding and track earnings.</p>
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><Navigation className="h-6 w-6 text-brand" /> Driver</h1>
         </div>
         <div className="flex flex-wrap gap-2">
           <Badge tone={statusTone(props.profile?.status || "pending")}>Profile: {props.profile?.status || "not started"}</Badge>

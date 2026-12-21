@@ -37,6 +37,7 @@ type Props = {
   carbonMinor: number;
   places: PlaceResult[];
   paymentsMock: boolean;
+  gender: string | null;
 };
 
 const CATEGORIES = [
@@ -94,7 +95,7 @@ export default function BookClient(props: Props) {
           body: JSON.stringify({
             origin, destination, category, partySize,
             departureAt: new Date(departure).toISOString(),
-            paymentMethod, womenConnect, pooled,
+            paymentMethod, womenConnect: props.gender === "female" ? womenConnect : false, pooled,
             poolConsent: pooled ? { accepted: poolConsent, maxExtraStops: 2, maxAddedMinutes: 10 } : undefined,
             useCarbon, benefitProgrammeId: programmeId || undefined, groupId: paymentMethod === "employer" ? groupId || undefined : undefined,
           }),
@@ -110,7 +111,7 @@ export default function BookClient(props: Props) {
       }
     }, 350);
     return () => clearTimeout(handle);
-  }, [origin, destination, category, partySize, departure, paymentMethod, womenConnect, pooled, poolConsent, useCarbon, programmeId, groupId]);
+  }, [origin, destination, category, partySize, departure, paymentMethod, womenConnect, pooled, poolConsent, useCarbon, programmeId, groupId, props.gender]);
 
   const setPinned = useCallback((lat: number, lng: number) => {
     if (!pickMode) return;
@@ -141,7 +142,7 @@ export default function BookClient(props: Props) {
         body: JSON.stringify({
           origin, destination, category, partySize,
           departureAt: new Date(departure).toISOString(),
-          paymentMethod, womenConnect, pooled,
+          paymentMethod, womenConnect: props.gender === "female" ? womenConnect : false, pooled,
           poolConsent: pooled ? { accepted: poolConsent, maxExtraStops: 2, maxAddedMinutes: 10 } : undefined,
           useCarbon, benefitProgrammeId: programmeId || undefined,
           groupId: paymentMethod === "employer" ? groupId : undefined,
@@ -273,14 +274,16 @@ export default function BookClient(props: Props) {
               <Alert tone="warning" className="mt-3">Wallet balance is below the payable amount. <Link href="/app/wallet" className="font-semibold underline">Top up your wallet</Link></Alert>
             ) : null}
             {paymentMethod !== "wallet" ? (
-              <p className="mt-2 text-[11px] text-slate-500">{props.paymentsMock ? "Sandbox mode: card, transfer, USSD and contactless are authorised instantly for testing. Add live Paystack or Flutterwave keys to collect real payments." : "You will complete payment with the provider. Your booking dispatches after the signed provider callback."}</p>
+              <p className="mt-2 text-[11px] text-slate-500">{props.paymentsMock ? "Payment is confirmed instantly when you book." : "You will complete payment with the payment provider. Your booking starts after payment is confirmed."}</p>
             ) : null}
 
             <div className="mt-4 space-y-2.5 rounded-xl bg-slate-50 p-3 text-sm">
-              <label className="flex items-start gap-2.5">
-                <input type="checkbox" className="mt-1" checked={womenConnect} onChange={(e) => setWomenConnect(e.target.checked)} />
-                <span><b>Women Connect</b> <span className="text-slate-500">— prefer a female driver. Never silently overridden: if unavailable, you will be told.</span></span>
-              </label>
+              {props.gender === "female" ? (
+                <label className="flex items-start gap-2.5">
+                  <input type="checkbox" className="mt-1" checked={womenConnect} onChange={(e) => setWomenConnect(e.target.checked)} />
+                  <span><b>Women Connect</b> <span className="text-slate-500">— prefer a female driver. If one is not available, we will tell you.</span></span>
+                </label>
+              ) : null}
               <label className="flex items-start gap-2.5">
                 <input type="checkbox" className="mt-1" checked={useCarbon} onChange={(e) => setUseCarbon(e.target.checked)} />
                 <span><b>Use Carbon Credits</b> <span className="text-slate-500">— balance {formatNaira(props.carbonMinor)} (restricted, applied at booking).</span></span>
@@ -330,7 +333,6 @@ export default function BookClient(props: Props) {
           <div className="card sticky top-20 overflow-hidden">
             <div className="border-b border-slate-100 px-5 py-4">
               <h2 className="section-title">Your quote</h2>
-              <p className="muted mt-0.5 text-xs">Transparent, versioned fare. No hidden charges.</p>
             </div>
             <div className="space-y-3 p-5">
               {!origin || !destination ? (
@@ -370,7 +372,7 @@ export default function BookClient(props: Props) {
                     <div className="flex items-center justify-between text-xs text-emerald-700"><span className="inline-flex items-center gap-1"><Users className="h-3.5 w-3.5" /> Shared-ride saving included</span><span>{formatNaira(quote.breakdown.sharedSavingMinor)}</span></div>
                   ) : null}
                   <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2.5 text-[11px] leading-relaxed text-slate-500">
-                    <b className="text-slate-600">Settlement preview:</b> driver {formatNaira(quote.breakdown.driverGrossMinor)} · platform service fee {formatNaira(quote.breakdown.platformRevenueMinor)} · government levies {formatNaira(quote.breakdown.taxesMinor)}. All posted to the shared-value ledger.
+                    <b className="text-slate-600">Fare breakdown:</b> driver {formatNaira(quote.breakdown.driverGrossMinor)} · service fee {formatNaira(quote.breakdown.platformRevenueMinor)} · government levies {formatNaira(quote.breakdown.taxesMinor)}.
                   </div>
                   {error ? <Alert tone="error">{error}</Alert> : null}
                   <Button type="submit" size="lg" className="w-full" disabled={submitting || (pooled && !poolConsent) || (paymentMethod === "employer" && !groupId)}>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BadgeCheck, Car, Building2, MapPin, Phone, Plus, Save, ShieldCheck, Trash2, Users } from "lucide-react";
+import { BadgeCheck, Car, Building2, MapPin, Phone, Plus, Save, ShieldCheck, Trash2, UserCircle, Users } from "lucide-react";
 import { Alert, Badge, Button, Card, CardHeader, Field, Input, Select, Spinner, Textarea } from "./ui";
 import { PILOT_PLACES } from "@/lib/address";
 
@@ -10,7 +10,7 @@ type Contact = { name: string; phone: string; relation?: string };
 type SavedPlace = { id: string; label: string; address: string; lat: number; lng: number };
 
 type Props = {
-  user: { id: string; username: string; fullName: string; email: string | null; phone: string | null; roles: string[]; womenConnect: boolean; accessibilityNeeds: string | null; preferredLanguage: string; phoneVerified: boolean };
+  user: { id: string; username: string; fullName: string; email: string | null; phone: string | null; roles: string[]; gender: string | null; womenConnect: boolean; accessibilityNeeds: string | null; preferredLanguage: string; phoneVerified: boolean };
   contacts: Contact[];
   places: SavedPlace[];
 };
@@ -19,6 +19,8 @@ export default function ProfileClient({ user, contacts: initialContacts, places:
   const router = useRouter();
   const [fullName, setFullName] = useState(user.fullName);
   const [womenConnect, setWomenConnect] = useState(user.womenConnect);
+  const [gender, setGender] = useState(user.gender || "");
+  const [genderLocked, setGenderLocked] = useState(!!user.gender);
   const [accessibility, setAccessibility] = useState(user.accessibilityNeeds || "");
   const [language, setLanguage] = useState(user.preferredLanguage);
   const [contacts, setContacts] = useState<Contact[]>(initialContacts);
@@ -37,9 +39,12 @@ export default function ProfileClient({ user, contacts: initialContacts, places:
     e.preventDefault();
     setBusy(true); setError(""); setMessage("");
     try {
-      const res = await fetch("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName, womenConnect, accessibilityNeeds: accessibility || null, preferredLanguage: language, emergencyContacts: contacts }) });
+      const payload: Record<string, unknown> = { fullName, womenConnect: gender === "female" ? womenConnect : false, accessibilityNeeds: accessibility || null, preferredLanguage: language, emergencyContacts: contacts };
+      if (!genderLocked && gender) payload.gender = gender;
+      const res = await fetch("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Could not save profile");
+      if (!genderLocked && gender) setGenderLocked(true);
       setMessage(d.message || "Profile saved");
       router.refresh();
     } catch (e2) { setError((e2 as Error).message); } finally { setBusy(false); }
@@ -105,8 +110,7 @@ export default function ProfileClient({ user, contacts: initialContacts, places:
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Profile &amp; preferences</h1>
-        <p className="muted mt-1">One login for every capability. Add roles as you need them.</p>
+        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><UserCircle className="h-6 w-6 text-brand" /> Profile &amp; preferences</h1>
       </div>
       {error ? <Alert tone="error">{error}</Alert> : null}
       {message ? <Alert tone="success">{message}</Alert> : null}
@@ -128,7 +132,7 @@ export default function ProfileClient({ user, contacts: initialContacts, places:
                   <Button size="sm" className="mt-2" onClick={requestOtp} disabled={busy}>{busy ? <Spinner /> : null} Send OTP</Button>
                 ) : (
                   <div className="mt-2 space-y-2">
-                    {devCode ? <Alert tone="info" className="text-xs">Sandbox mode: your code is <b className="font-mono tracking-widest">{devCode}</b>. A live SMS provider is configured with <code>SMS_API_KEY</code>.</Alert> : <div className="text-xs text-slate-500">Enter the 6-digit code sent to your phone.</div>}
+                    {devCode ? <Alert tone="info" className="text-xs">Your code is <b className="font-mono tracking-widest">{devCode}</b>.</Alert> : <div className="text-xs text-slate-500">Enter the 6-digit code sent to your phone.</div>}
                     <div className="flex gap-2">
                       <Input value={otpCode} onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="123456" className="w-36 text-center tracking-widest" />
                       <Button size="sm" onClick={verifyOtp} disabled={busy || otpCode.length !== 6}>Verify</Button>
@@ -150,11 +154,26 @@ export default function ProfileClient({ user, contacts: initialContacts, places:
                   <option value="en">English</option><option value="pcm">Nigerian Pidgin</option><option value="yo">Yoruba</option><option value="ig">Igbo</option><option value="ha">Hausa</option>
                 </Select>
               </Field>
+              {genderLocked && gender ? (
+                <Field label="Gender" hint="This can no longer be changed.">
+                  <div className="flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm capitalize">{gender}</div>
+                </Field>
+              ) : (
+                <Field label="Gender" hint="You can set this only once. Choose Female to use Women Connect.">
+                  <Select value={gender} onChange={(e) => { setGender(e.target.value); if (e.target.value !== "female") setWomenConnect(false); }}>
+                    <option value="">Prefer not to say</option>
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                  </Select>
+                </Field>
+              )}
+            </div>
+            {gender === "female" ? (
               <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 p-3 text-sm">
                 <input type="checkbox" className="mt-1" checked={womenConnect} onChange={(e) => setWomenConnect(e.target.checked)} />
-                <span><b>Women Connect</b><div className="text-[11px] text-slate-500">Prefer female drivers / female passengers where lawful and available. Strict preference is never silently overridden.</div></span>
+                <span><b>Women Connect</b><div className="text-[11px] text-slate-500">Prefer female drivers where available. We tell you if one cannot be found.</div></span>
               </label>
-            </div>
+            ) : null}
             <Field label="Accessibility needs" hint="Step-free pickup, wheelchair space, low-vision assistance…">
               <Textarea value={accessibility} onChange={(e) => setAccessibility(e.target.value)} maxLength={500} className="min-h-[60px] text-sm" />
             </Field>

@@ -18,6 +18,7 @@ export const POST = api(async (req) => {
   const result = await startWalletTopup({
     userId: user.id,
     email: user.email || `${user.username}@wemove.local`,
+    customerName: user.fullName,
     amountMinor: input.amountMinor,
     method: input.method,
     callbackUrl: `${appUrl}/app/wallet`,
@@ -28,8 +29,8 @@ export const POST = api(async (req) => {
     ...result,
     walletMinor: wallet.balanceMinor,
     message: result.status === "captured"
-      ? "Wallet topped up (sandbox payment captured)."
-      : "Continue to the payment provider to complete the top-up. Your wallet updates after the signed provider callback.",
+      ? "Wallet topped up."
+      : "Continue to the payment provider to complete the top-up. Your wallet updates after payment is confirmed.",
   };
 });
 

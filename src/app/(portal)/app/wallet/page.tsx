@@ -36,7 +36,7 @@ export default async function WalletPage() {
       carbonLedger={carbonLedger as never}
       rewards={rewards as never}
       referral={{ ...referral, invited }}
-      paymentsMock={paymentsConfig().provider === "mock" || !["paystack", "flutterwave"].includes(paymentsConfig().provider)}
+      paymentsMock={paymentsConfig().provider === "mock" || !["paystack", "flutterwave", "monnify"].includes(paymentsConfig().provider)}
     />
   );
 }

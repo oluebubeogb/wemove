@@ -22,7 +22,7 @@ export const GET = api(async () => {
       postEndUploadWindowMinutes: cfg.postEndUploadWindowMinutes,
       timeoutMs: cfg.timeoutMs,
     },
-    payments: { provider: activeProvider(), configuredProvider: pay.provider, paystackKeys: !!pay.paystackSecret, flutterwaveKeys: !!pay.flutterwaveSecret && !!pay.flutterwaveHash },
+    payments: { provider: activeProvider(), configuredProvider: pay.provider, paystackKeys: !!pay.paystackSecret, flutterwaveKeys: !!pay.flutterwaveSecret && !!pay.flutterwaveHash, monnifyKeys: !!pay.monnifyApiKey && !!pay.monnifySecretKey && !!pay.monnifyContractCode },
     maps: { mapbox: !!process.env.MAPBOX_TOKEN, fallback: "OpenStreetMap Nominatim + local gazetteer" },
     ai: { replicate: !!process.env.REPLICATE_API_TOKEN },
     googleOAuth: !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET,

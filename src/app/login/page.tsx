@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Loader2, LogIn } from "lucide-react";
 import { Alert, Button, Field, Input } from "@/components/ui";
 
 const ERRORS: Record<string, string> = {
-  google_not_configured: "Google sign-in is not configured on this deployment. Use username and password, or ask the admin to set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.",
+  google_not_configured: "Google sign-in is not available right now. Use your username and password.",
   google_state: "Google sign-in expired. Please try again.",
   google_token: "Google sign-in failed. Please try again.",
   google_profile: "Google did not share an email address.",
@@ -48,12 +48,13 @@ function LoginForm() {
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-lg font-black text-brand-fg">W</span>
             <span className="text-lg font-bold tracking-tight">WeMove</span>
           </Link>
-          <h1 className="mt-8 text-2xl font-bold tracking-tight">Welcome back</h1>
-          <p className="muted mt-1">One login for every role: passenger, driver, fleet, employer, safety, government, partner and admin.</p>
+          <h1 className="mt-8 flex items-center gap-2 text-2xl font-bold tracking-tight">
+            <LogIn className="h-6 w-6 text-brand" /> Welcome back
+          </h1>
           {error ? <Alert tone="error" className="mt-4">{error}</Alert> : null}
           <form onSubmit={submit} className="mt-6 space-y-4">
             <Field label="Username, email or phone">
-              <Input value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" placeholder="ada" required />
+              <Input value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" placeholder="Your username" required />
             </Field>
             <Field label="Password">
               <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" placeholder="••••••••" required />
@@ -73,22 +74,8 @@ function LoginForm() {
       </div>
       <div className="hidden flex-col justify-between bg-brand p-10 text-brand-fg lg:flex">
         <div>
-          <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">Lagos pilot · EV-only</span>
           <h2 className="mt-6 text-4xl font-extrabold leading-tight">Safer journeys.<br />Shared value.</h2>
-          <p className="mt-4 max-w-md text-brand-fg/85">Corridor-based shared rides, verified boarding, Smart SOS live media and a shared-value ledger that separates every naira.</p>
-        </div>
-        <div className="rounded-2xl bg-white/10 p-5 text-sm">
-          <div className="font-semibold">Demo accounts — password: Password123!</div>
-          <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 text-brand-fg/90">
-            <span>Passenger: <b>ada</b> / <b>tunde</b></span>
-            <span>Driver: <b>musa</b> / <b>ngozi</b></span>
-            <span>Fleet: <b>fleet</b> / <b>investor</b></span>
-            <span>Employer: <b>hr</b></span>
-            <span>Safety desk: <b>safety</b></span>
-            <span>Government: <b>lagosgov</b></span>
-            <span>Partner: <b>greencharge</b></span>
-            <span>Admin: <b>admin</b></span>
-          </div>
+          <p className="mt-4 max-w-md text-brand-fg/85">Book a ride, share the road and travel safe with verified drivers.</p>
         </div>
       </div>
     </div>

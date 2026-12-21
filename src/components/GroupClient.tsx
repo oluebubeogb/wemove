@@ -45,8 +45,7 @@ export default function GroupClient({ groups, invitations, members, userId, isAd
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Groups &amp; commute</h1>
-          <p className="muted mt-1">Named groups with mutual consent, authorised members, commute budgets and private circles.</p>
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><Users className="h-6 w-6 text-brand" /> Groups &amp; commute</h1>
         </div>
         <Button onClick={() => setShowCreate((s) => !s)}><Plus className="h-4 w-4" /> {showCreate ? "Close" : "New group"}</Button>
       </div>
@@ -179,7 +178,7 @@ export default function GroupClient({ groups, invitations, members, userId, isAd
                         if (d) setFundInput({ ...fundInput, [g.id]: 0 });
                       }}
                     >
-                      <Field label="Fund budget (₦, sandbox capture)" className="min-w-[200px] flex-1">
+                      <Field label="Fund budget (₦)" className="min-w-[200px] flex-1">
                         <Input type="number" min={100} step={100} value={fundInput[g.id] || ""} onChange={(e) => setFundInput({ ...fundInput, [g.id]: Number(e.target.value) })} placeholder="100000" className="h-9 text-sm" />
                       </Field>
                       <Button type="submit" size="sm" variant="outline" disabled={busy !== ""}><Wallet className="h-3.5 w-3.5" /> Fund</Button>

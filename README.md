@@ -71,7 +71,7 @@ All secrets are environment variables (see `.env.example`). Nothing secret is re
 
 - **Auth**: `AUTH_SECRET`, `ADMIN_USERNAMES`, optional `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Sessions are JWT httpOnly cookies; passwords use scrypt; OTP is sandboxed unless an SMS provider is wired.
 - **Smart SOS**: `SMART_SOS_ENABLED`, `SMART_SOS_MOCK` (emulator, default true), `SMART_SOS_BASE_URL`, `SMART_SOS_API_KEY`, `SMART_SOS_WEBHOOK_SECRET`. If Smart SOS is disabled or unreachable, SOS still works: a local incident (`active_local`) is created with live location and a staffed support case. Live audio/video is unavailable in that mode.
-- **Payments**: `PAYMENTS_PROVIDER=mock|paystack|flutterwave` plus the matching keys. Mock mode captures and authorises instantly for sandbox use. Webhooks: `/api/payment-webhooks/[provider]`.
+- **Payments**: `PAYMENTS_PROVIDER=mock|paystack|flutterwave|monnify` plus the matching keys (`MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY`, `MONNIFY_CONTRACT_CODE`). Mock mode confirms payments instantly for testing. Webhooks: `/api/payment-webhooks/[provider]` (use `/api/payment-webhooks/monnify` for Monnify).
 - **Maps**: Leaflet + OpenStreetMap tiles need no key. `MAPBOX_TOKEN` enables Mapbox directions/geocoding; otherwise the app falls back to Nominatim and a local Lagos gazetteer. `REPLICATE_API_TOKEN` is optional for address snap.
 - **Branding**: `BRAND_*` env defaults, overridable at runtime from Admin → Branding.
 - **Pilot**: `PILOT_STATE` (default `Lagos`), `PILOT_CURRENCY=NGN`, `SEED_ON_START`.

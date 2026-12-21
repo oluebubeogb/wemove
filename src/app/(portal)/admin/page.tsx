@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getAuthUser, hasRole } from "@/lib/auth";
 import AdminClient from "@/components/AdminClient";
+import { Settings2 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Admin console" };
@@ -11,8 +12,7 @@ export default async function AdminPage() {
   if (!hasRole(user, "admin")) {
     return (
       <div className="card p-8 text-center">
-        <h1 className="text-xl font-bold">Admin access required</h1>
-        <p className="muted mt-2">Sign in with an administrator account to manage WeMove.</p>
+        <h1 className="flex items-center justify-center gap-2 text-xl font-bold"><Settings2 className="h-5 w-5 text-brand" /> Admin access required</h1>
       </div>
     );
   }

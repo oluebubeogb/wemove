@@ -9,7 +9,7 @@ import { formatNaira } from "@/lib/money";
 import BookClient from "@/components/BookClient";
 import TripLive from "@/components/TripLive";
 import { Badge } from "@/components/ui";
-import { Wallet } from "lucide-react";
+import { Car, Wallet } from "lucide-react";
 import type { ProgrammeRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -47,8 +47,7 @@ export default async function AppHome() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Hello, {user.fullName.split(" ")[0]}</h1>
-          <p className="muted mt-1">Book a clean electric ride or a same-route shared seat. Safer journeys, shared value.</p>
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><Car className="h-6 w-6 text-brand" /> Hello, {user.fullName.split(" ")[0]}</h1>
         </div>
         <div className="flex flex-wrap gap-2 text-xs">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5"><Wallet className="h-3.5 w-3.5 text-brand" /> Wallet <b>{formatNaira(wallet.balanceMinor)}</b></span>
@@ -79,7 +78,8 @@ export default async function AppHome() {
         walletMinor={wallet.balanceMinor}
         carbonMinor={Number(carbonRow?.balance_minor || 0)}
         places={PILOT_PLACES.map((p) => ({ label: p.label, address: p.address, lat: p.lat, lng: p.lng, source: p.source }))}
-        paymentsMock={paymentsConfig().provider === "mock" || !["paystack", "flutterwave"].includes(paymentsConfig().provider)}
+        paymentsMock={paymentsConfig().provider === "mock" || !["paystack", "flutterwave", "monnify"].includes(paymentsConfig().provider)}
+        gender={user.gender}
       />
     </div>
   );

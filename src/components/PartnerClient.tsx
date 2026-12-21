@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BadgeCheck, BatteryCharging, CheckCircle2, RefreshCw } from "lucide-react";
+import { BadgeCheck, BatteryCharging, CheckCircle2, Handshake, RefreshCw } from "lucide-react";
 import { Alert, Badge, Button, Card, CardHeader, Field, Input, Select, Spinner, Stat, statusTone } from "./ui";
 import { formatNaira } from "@/lib/money";
 
@@ -39,8 +39,7 @@ export default function PartnerClient({ partner, redemptions, programmes }: { pa
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Partner portal</h1>
-        <p className="muted mt-1">Confirm charging and fuel-card redemptions for verified EV drivers and vehicles. Every reference can be used only once.</p>
+        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><Handshake className="h-6 w-6 text-brand" /> Partner portal</h1>
       </div>
 
       {!partner ? <Alert tone="warning">No active partner account is linked to this login. Ask an admin to link your account to a partner record.</Alert> : null}

@@ -15,6 +15,7 @@ export type AuthUser = {
   email: string | null;
   phone: string | null;
   roles: string[];
+  gender: string | null;
   womenConnect: boolean;
   phoneVerified: boolean;
   emailVerified: boolean;
@@ -29,6 +30,7 @@ type UserRow = {
   email: string | null;
   phone: string | null;
   full_name: string;
+  gender: string | null;
   roles: string[];
   women_connect: boolean;
   phone_verified: boolean;
@@ -46,6 +48,7 @@ export function rowToAuthUser(r: UserRow): AuthUser {
     email: r.email,
     phone: r.phone,
     roles: r.roles || [],
+    gender: r.gender ?? null,
     womenConnect: r.women_connect,
     phoneVerified: r.phone_verified,
     emailVerified: r.email_verified,

@@ -115,8 +115,7 @@ export default function AdminClient({ adminName, adminId }: { adminName: string;
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Admin console</h1>
-          <p className="muted mt-1">Platform configuration, operations and oversight. Every action is written to the audit trail. Signed in as {adminName}.</p>
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><Settings2 className="h-6 w-6 text-brand" /> Admin console</h1>
         </div>
         <Button size="sm" variant="secondary" onClick={() => load(tab, tab === "users" ? userQuery : undefined)} disabled={loading}>{loading ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />} Refresh</Button>
       </div>
@@ -570,7 +569,7 @@ function ProgrammesTab({ d, call, busy }: TabProps) {
             <Field label="Budget (₦)"><Input type="number" min={100} value={f.budget} onChange={(e) => setF({ ...f, budget: Number(e.target.value) })} /></Field>
             <Field label="Per-ride cap (₦)"><Input type="number" min={1} value={f.perRide} onChange={(e) => setF({ ...f, perRide: Number(e.target.value) })} /></Field>
             <Field label="Notes" className="sm:col-span-2"><Textarea value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Eligibility notes for the programme" /></Field>
-            <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={f.fundNow} onChange={(e) => setF({ ...f, fundNow: e.target.checked })} className="h-4 w-4 rounded border-slate-300" /> Post sponsor funding to the restricted account now (sandbox)</label>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={f.fundNow} onChange={(e) => setF({ ...f, fundNow: e.target.checked })} className="h-4 w-4 rounded border-slate-300" /> Post sponsor funding to the restricted account now</label>
             <div className="sm:col-span-2"><Button type="submit" disabled={busy !== ""}>Create programme</Button></div>
           </form>
         </Card>
@@ -965,8 +964,8 @@ function IntegrationsTab({ d }: { d: Row }) {
       </Row>
       <Row ok={d.payments.provider !== "mock"} title="Payments" icon={<CreditCard className="h-4 w-4 text-brand" />}>
         <div>Active provider: <b>{d.payments.provider}</b> (configured: {d.payments.configuredProvider})</div>
-        <div>Paystack keys: {d.payments.paystackKeys ? "set" : "missing"} · Flutterwave keys: {d.payments.flutterwaveKeys ? "set" : "missing"}</div>
-        <div className="text-slate-500">Mock provider captures and authorises instantly in sandbox. Switch with PAYMENTS_PROVIDER.</div>
+        <div>Paystack: {d.payments.paystackKeys ? "set" : "missing"} · Flutterwave: {d.payments.flutterwaveKeys ? "set" : "missing"} · Monnify: {d.payments.monnifyKeys ? "set" : "missing"}</div>
+        <div className="text-slate-500">Test mode confirms payments instantly. Switch with PAYMENTS_PROVIDER.</div>
       </Row>
       <Row ok={d.maps.mapbox} title="Maps & geocoding" icon={<MapIcon className="h-4 w-4 text-brand" />}>
         <div>Mapbox: {d.maps.mapbox ? "set" : "not set"} · Fallback: {d.maps.fallback}</div>

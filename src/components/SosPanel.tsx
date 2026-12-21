@@ -213,7 +213,7 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
           <div className="rounded-lg bg-white/70 px-3 py-2">
             <span className="font-semibold">Live audio:</span>{" "}
             {audioState === "live" ? `${audioChunks} chunk${audioChunks === 1 ? "" : "s"} sent` : audioState === "starting" ? "requesting microphone…" : audioState === "unavailable" ? "microphone unavailable — location still shared" : "not started"}
-            {livekit?.room ? <div className="mt-0.5 text-red-700">LiveKit room: {livekit.room}</div> : null}
+            {livekit?.room ? <div className="mt-0.5 text-red-700">Viewer room: {livekit.room}</div> : null}
           </div>
         </div>
         <p className="mt-2 text-[11px] text-red-700">Keep this screen open. You can also call local emergency services directly. The safety desk sees your latest location quality and can join the live room.</p>

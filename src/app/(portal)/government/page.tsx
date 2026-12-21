@@ -14,8 +14,7 @@ export default async function GovernmentPage() {
   if (!hasRole(user, "government")) {
     return (
       <div className="card p-8 text-center">
-        <h1 className="text-xl font-bold">Government access required</h1>
-        <p className="muted mt-2">This permission-limited portal is for participating state authorities. It never exposes a general-purpose tracking console.</p>
+        <h1 className="flex items-center justify-center gap-2 text-xl font-bold"><Landmark className="h-5 w-5 text-brand" /> Government access required</h1>
       </div>
     );
   }
@@ -66,8 +65,7 @@ export default async function GovernmentPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Government portal</h1>
-          <p className="muted mt-1">Permission-limited oversight: revenue by jurisdiction, incentive budgets, remittances and aggregate trip evidence. No individual tracking.</p>
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><Landmark className="h-6 w-6 text-brand" /> Government portal</h1>
         </div>
         <Badge tone="brand"><Landmark className="h-3 w-3" /> {user.fullName}</Badge>
       </div>

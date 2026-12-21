@@ -103,5 +103,9 @@ export function paymentsConfig() {
     flutterwaveSecret: process.env.FLUTTERWAVE_SECRET_KEY || "",
     flutterwaveHash: process.env.FLUTTERWAVE_WEBHOOK_HASH || "",
     flutterwaveBase: process.env.FLUTTERWAVE_BASE_URL || "https://api.flutterwave.com/v3",
+    monnifyApiKey: process.env.MONNIFY_API_KEY || "",
+    monnifySecretKey: process.env.MONNIFY_SECRET_KEY || "",
+    monnifyContractCode: process.env.MONNIFY_CONTRACT_CODE || "",
+    monnifyBase: (process.env.MONNIFY_BASE_URL || "https://api.monnify.com").replace(/\/+$/, ""),
   };
 }

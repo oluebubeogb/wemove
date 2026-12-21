@@ -93,11 +93,10 @@ export default function SafetyClient({ operator, sosStatus, incidents, exception
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Safety desk</h1>
-          <p className="muted mt-1">Staffed response for Smart SOS, route exceptions, in-trip reports and support cases. Access is logged.</p>
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><ShieldAlert className="h-6 w-6 text-brand" /> Safety desk</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={sosStatus.ok ? "green" : "amber"}>Smart SOS: {sosStatus.mode}{sosStatus.mode === "mock" ? " (emulator)" : ""}</Badge>
+          <Badge tone={sosStatus.ok ? "green" : "amber"}>Smart SOS: {sosStatus.mode}{sosStatus.mode === "mock" ? " (test mode)" : ""}</Badge>
           <Badge tone="slate">Operator: {operator.name}</Badge>
           <Button size="sm" variant="secondary" onClick={() => router.refresh()}><RefreshCw className="h-3.5 w-3.5" /> Refresh</Button>
         </div>
@@ -176,13 +175,13 @@ export default function SafetyClient({ operator, sosStatus, incidents, exception
                   <Alert tone="warning">Live media unavailable: {viewer.reason}</Alert>
                 ) : (
                   <div className="rounded-xl border border-brand/30 bg-brand-soft/50 p-3 text-xs">
-                    <div className="flex items-center gap-1.5 font-semibold text-brand"><Radio className="h-4 w-4" /> LiveKit viewer token ready</div>
+                    <div className="flex items-center gap-1.5 font-semibold text-brand"><Radio className="h-4 w-4" /> Live viewer ready</div>
                     <div className="mt-1 grid gap-1 text-slate-700">
                       <div><b>Room:</b> <span className="font-mono">{viewer.room}</span></div>
                       <div><b>WebSocket URL:</b> <span className="font-mono">{viewer.url}</span></div>
                       <div><b>Token:</b> <span className="break-all font-mono">{viewer.token}</span></div>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-500">Use this token with a LiveKit client to join the room as a viewer. Tokens are short-lived and this access is logged in the audit trail.</p>
+                    <p className="mt-1 text-[11px] text-slate-500">Use this access to join the room as a viewer. Access is short-lived and logged.</p>
                   </div>
                 )
               ) : null}
@@ -190,7 +189,7 @@ export default function SafetyClient({ operator, sosStatus, incidents, exception
               <div className="grid gap-2 text-xs text-slate-600 sm:grid-cols-2">
                 <div><span className="font-semibold">External ref:</span> <span className="break-all font-mono">{sel.external_ref || "—"}</span></div>
                 <div><span className="font-semibold">Session:</span> <span className="break-all font-mono">{sel.smart_sos_session_id || "local fallback"}</span></div>
-                <div><span className="font-semibold">LiveKit room:</span> {sel.livekit_room || "—"}</div>
+                <div><span className="font-semibold">Viewer room:</span> {sel.livekit_room || "—"}</div>
                 <div><span className="font-semibold">Ended:</span> {sel.ended_at ? `${new Date(sel.ended_at).toLocaleTimeString()} by ${sel.ended_by || "—"}` : "Still open"}</div>
               </div>
               {sel.metadata && (sel.metadata as { smartSosError?: string }).smartSosError ? <Alert tone="warning" className="text-xs">{String((sel.metadata as { smartSosError?: string }).smartSosError)}</Alert> : null}

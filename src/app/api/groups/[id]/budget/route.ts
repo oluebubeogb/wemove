@@ -43,5 +43,5 @@ export const POST = api<Ctx>(async (req, ctx) => {
     return { budgetMinor: Number(upd.rows[0].budget_minor), balanceMinor: Number(upd.rows[0].balance_minor) };
   });
   await audit(user.id, "group.budget_funded", "group", id, { amountMinor: input.amountMinor, reference }, clientIp(req));
-  return { ...result, reference, message: "Group budget funded (sandbox payment captured)." };
+  return { ...result, reference, message: "Group budget funded." };
 });

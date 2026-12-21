@@ -56,8 +56,7 @@ export default function WalletClient(props: Props) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Wallet &amp; Carbon Credits</h1>
-        <p className="muted mt-1">Safeguarded passenger funds, restricted Carbon Credits, rewards and payment history.</p>
+        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><Wallet className="h-6 w-6 text-brand" /> Wallet &amp; Carbon Credits</h1>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -68,7 +67,7 @@ export default function WalletClient(props: Props) {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Top up your wallet" subtitle={props.paymentsMock ? "Sandbox mode: card, transfer, USSD and contactless capture instantly for testing." : "You will be redirected to the payment provider. The signed callback credits your wallet exactly once."} />
+          <CardHeader title="Top up your wallet" subtitle={props.paymentsMock ? "Card, transfer and USSD top-ups are confirmed instantly." : "You will be redirected to the payment provider to complete the top-up."} />
           <form onSubmit={topUp} className="space-y-4 p-5">
             {error ? <Alert tone="error">{error}</Alert> : null}
             {message ? <Alert tone="success">{message}</Alert> : null}

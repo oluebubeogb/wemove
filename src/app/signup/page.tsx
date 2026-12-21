@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Loader2, UserPlus } from "lucide-react";
 import { Alert, Button, Field, Input, Select } from "@/components/ui";
 
 export default function SignupPage() {
@@ -47,8 +47,9 @@ export default function SignupPage() {
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-lg font-black text-brand-fg">W</span>
           <span className="text-lg font-bold tracking-tight">WeMove</span>
         </Link>
-        <h1 className="mt-8 text-2xl font-bold tracking-tight">Create your WeMove account</h1>
-        <p className="muted mt-1">Your account starts with the Passenger role. Driver, fleet owner and employer roles are added when you opt in or are approved.</p>
+        <h1 className="mt-8 flex items-center gap-2 text-2xl font-bold tracking-tight">
+          <UserPlus className="h-6 w-6 text-brand" /> Create your WeMove account
+        </h1>
         {error ? <Alert tone="error" className="mt-4">{error}</Alert> : null}
         <form onSubmit={submit} className="card mt-6 space-y-4 p-6">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -71,7 +72,7 @@ export default function SignupPage() {
             </Field>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Gender (optional)" hint="Used only for Women Connect matching">
+            <Field label="Gender (optional)" hint="Female unlocks Women Connect. You can change this later only if you choose Prefer not to say.">
               <Select value={form.gender} onChange={(e) => set("gender", e.target.value)}>
                 <option value="">Prefer not to say</option>
                 <option value="female">Female</option>

@@ -441,7 +441,6 @@ export default function TripLive({ tripId, mode, bookingId, onChanged }: { tripI
                       </div>
                     ))}
                   </div>
-                  <p className="mt-2 text-[11px] text-slate-400">Fare policy v{breakdown.farePolicyVersion}. Settlement posted to the shared-value ledger.</p>
                 </div>
               ) : null}
 

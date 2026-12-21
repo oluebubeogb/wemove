@@ -3,6 +3,7 @@ import { getAuthUser } from "@/lib/auth";
 import { many, query, one } from "@/lib/db";
 import { pingSmartSos } from "@/lib/smart-sos";
 import { userHasPermission } from "@/lib/auth";
+import { ShieldAlert } from "lucide-react";
 import SafetyClient from "@/components/SafetyClient";
 
 export const dynamic = "force-dynamic";
@@ -15,8 +16,7 @@ export default async function SafetyPage() {
   if (!allowed) {
     return (
       <div className="card p-8 text-center">
-        <h1 className="text-xl font-bold">Safety desk access required</h1>
-        <p className="muted mt-2">This console is separately permissioned. Sign in with a safety desk or admin account.</p>
+        <h1 className="flex items-center justify-center gap-2 text-xl font-bold"><ShieldAlert className="h-5 w-5 text-brand" /> Safety desk access required</h1>
       </div>
     );
   }

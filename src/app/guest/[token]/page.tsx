@@ -116,8 +116,7 @@ export default function GuestPage() {
           <div className="card p-5">
             {!g.verified ? (
               <>
-                <h1 className="text-lg font-semibold tracking-tight">Confirm it&apos;s you</h1>
-                <p className="muted mt-1 text-sm">Your sponsor paid for this ride. Take a quick photo (kept only for this trip) or verify without a photo. Then you will see your boarding PIN and QR code.</p>
+                <h1 className="flex items-center gap-2 text-lg font-semibold tracking-tight"><Camera className="h-5 w-5 text-brand" /> Confirm it&apos;s you</h1>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <label className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-brand px-4 text-sm font-medium text-brand-fg ${busy ? "pointer-events-none opacity-50" : ""}`}>
                     {busy ? <Spinner /> : <Camera className="h-4 w-4" />} Take / upload photo
