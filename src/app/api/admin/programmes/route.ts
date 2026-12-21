@@ -56,29 +56,62 @@ const patchSchema = z.object({
   id: z.string().uuid(),
   active: z.boolean().optional(),
   topUpMinor: z.number().int().min(10000).max(100_000_000_000).optional(),
+  name: z.string().min(3).max(100).optional(),
+  sponsor: z.string().min(2).max(120).optional(),
+  jurisdiction: z.string().min(2).max(40).optional(),
+  perRideMinor: z.number().int().min(100).max(10_000_000).optional(),
+  notes: z.string().max(500).nullable().optional(),
+  endsAt: z.string().nullable().optional(),
 });
 
-/** PATCH /api/admin/programmes - activate/deactivate or add sponsor funding. */
+/** PATCH /api/admin/programmes - edit programme details, activate/deactivate or add sponsor funding. */
 export const PATCH = api(async (req) => {
   const admin = await requireRole("admin");
   const input = patchSchema.parse(await readJson(req));
-  const p = await many<{ id: string; name: string; jurisdiction: string; budget_minor: string }>("SELECT * FROM programmes WHERE id = $1", [input.id]);
-  if (p.length === 0) throw badRequest("Programme not found");
+  const rows = await many<{ id: string; name: string; sponsor: string; jurisdiction: string; budget_minor: string; rules: Record<string, unknown>; ends_at: string | null }>("SELECT * FROM programmes WHERE id = $1", [input.id]);
+  const p = rows[0];
+  if (!p) throw badRequest("Programme not found");
+  let endsAt: string | null | undefined = undefined;
+  if (input.endsAt !== undefined) {
+    if (input.endsAt === null || input.endsAt === "") endsAt = null;
+    else {
+      const d = new Date(input.endsAt);
+      if (Number.isNaN(d.getTime())) throw badRequest("Invalid end date");
+      endsAt = d.toISOString();
+    }
+  }
   await withTransaction(async (tx) => {
     if (typeof input.active === "boolean") await tx.query("UPDATE programmes SET active = $2 WHERE id = $1", [input.id, input.active]);
+    const edits = input.name !== undefined || input.sponsor !== undefined || input.jurisdiction !== undefined || input.perRideMinor !== undefined || input.notes !== undefined || endsAt !== undefined;
+    if (edits) {
+      const mergedRules = { ...(p.rules || {}) } as Record<string, unknown>;
+      if (input.perRideMinor !== undefined) mergedRules.per_ride_minor = input.perRideMinor;
+      if (input.notes !== undefined) mergedRules.notes = input.notes ?? null;
+      await tx.query(
+        `UPDATE programmes SET name = $2, sponsor = $3, jurisdiction = $4, rules = $5, ends_at = $6 WHERE id = $1`,
+        [
+          input.id,
+          input.name ?? p.name,
+          input.sponsor ?? p.sponsor,
+          input.jurisdiction ?? p.jurisdiction,
+          JSON.stringify(mergedRules),
+          endsAt !== undefined ? endsAt : p.ends_at,
+        ]
+      );
+    }
     if (input.topUpMinor) {
       await postTransaction(tx, {
         idempotencyKey: `programme-funding:${input.id}:${Date.now()}`,
         programmeId: input.id,
-        memo: `Additional sponsor funding for ${p[0].name}`,
+        memo: `Additional sponsor funding for ${p.name}`,
         entries: [
           { account: Accounts.providerClearing(), direction: "debit", amountMinor: input.topUpMinor, beneficiary: "sponsor", memo: "Programme funding received" },
-          { account: Accounts.programmeFunds(p[0].id, p[0].name, p[0].jurisdiction), direction: "credit", amountMinor: input.topUpMinor, beneficiary: "sponsor", memo: "Restricted programme funds" },
+          { account: Accounts.programmeFunds(p.id, p.name, p.jurisdiction), direction: "credit", amountMinor: input.topUpMinor, beneficiary: "sponsor", memo: "Restricted programme funds" },
         ],
       });
       await tx.query("UPDATE programmes SET budget_minor = budget_minor + $2 WHERE id = $1", [input.id, input.topUpMinor]);
     }
   });
-  await audit(admin.id, "admin.programme_updated", "programme", input.id, { active: input.active, topUpMinor: input.topUpMinor }, clientIp(req));
+  await audit(admin.id, "admin.programme_updated", "programme", input.id, { active: input.active, topUpMinor: input.topUpMinor, edited: input.name !== undefined }, clientIp(req));
   return { programme: await query("SELECT * FROM programmes WHERE id = $1", [input.id]).then((r) => r.rows[0]), message: "Programme updated" };
 });

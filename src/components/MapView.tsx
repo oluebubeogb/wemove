@@ -7,6 +7,8 @@ const LeafletMap = dynamic(() => import("./LeafletMap"), {
   loading: () => <div className="flex h-full min-h-[220px] w-full items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-500">Loading map…</div>,
 });
 
+export type MapFocus = { lat: number; lng: number; zoom?: number; key?: number };
+
 export type MapViewProps = {
   origin?: { lat: number; lng: number } | null;
   destination?: { lat: number; lng: number } | null;
@@ -15,6 +17,7 @@ export type MapViewProps = {
   sos?: { lat: number; lng: number } | null;
   pickMode?: "origin" | "destination" | null;
   onPick?: (lat: number, lng: number) => void;
+  focus?: MapFocus | null;
   className?: string;
 };
 

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AlertTriangle, BadgeCheck, Car, CheckCircle2, Coins, MapPin, Navigation, Power, Route, ShieldCheck, Star, Wallet } from "lucide-react";
-import { Alert, Badge, Button, Card, CardHeader, Field, Input, Select, Spinner, Stat, statusTone } from "./ui";
+import { Alert, Badge, Button, Card, CardHeader, Field, InfoTip, Input, Select, Spinner, Stat, statusTone } from "./ui";
 import TripLive from "./TripLive";
 import { formatNaira } from "@/lib/money";
 
@@ -103,7 +103,7 @@ export default function DriverClient(props: Props) {
 
       <div className="grid gap-5 lg:grid-cols-3">
         <Card className="lg:col-span-1">
-          <CardHeader title="Availability & corridor" subtitle="Declare where you want to drive. Dispatch matches by corridor direction and overlap." />
+          <CardHeader title="Availability & corridor" action={<InfoTip text="Declare where you want to drive. Dispatch matches by corridor direction and overlap." />} />
           <div className="space-y-3 p-5">
             <div className="flex items-center justify-between rounded-xl bg-slate-50 p-3">
               <div>
@@ -141,13 +141,13 @@ export default function DriverClient(props: Props) {
 
         <div className="space-y-5 lg:col-span-2">
           <div className="grid gap-4 sm:grid-cols-3">
-            <Stat label="Driver payable" value={formatNaira(props.earnings.payableMinor)} hint="Cleared balance for payout" tone="brand" icon={<Wallet className="h-5 w-5" />} />
-            <Stat label="Completed trips" value={props.earnings.completedTrips} hint="Lifetime" icon={<Route className="h-5 w-5" />} />
-            <Stat label="Rating" value={Number(props.earnings.rating).toFixed(2)} hint="Post-trip reviews" tone="amber" icon={<Star className="h-5 w-5" />} />
+            <Stat label="Driver payable" value={formatNaira(props.earnings.payableMinor)} tone="brand" icon={<Wallet className="h-5 w-5" />} />
+            <Stat label="Completed trips" value={props.earnings.completedTrips} icon={<Route className="h-5 w-5" />} />
+            <Stat label="Rating" value={Number(props.earnings.rating).toFixed(2)} tone="amber" icon={<Star className="h-5 w-5" />} />
           </div>
 
           <Card>
-            <CardHeader title="Open trip requests" subtitle={props.eligible ? "Accept a request or wait for auto-assignment on your corridor." : "Requests appear when your profile is approved and an inspected EV is assigned to you."} />
+            <CardHeader title="Open trip requests" action={<InfoTip text={props.eligible ? "Accept a request or wait for auto-assignment on your corridor." : "Requests appear when your profile is approved and an inspected EV is assigned to you."} />} />
             <div className="space-y-3 p-5">
               {!props.eligible ? (
                 <div className="rounded-xl border border-dashed border-slate-200 p-5 text-sm text-slate-500">
@@ -185,7 +185,7 @@ export default function DriverClient(props: Props) {
 
       {!props.approved ? (
         <Card>
-          <CardHeader title={props.profile ? "Driver application" : "Driver onboarding"} subtitle="Identity, licence, consented guarantor and orientation. Admin review is required before your first trip." />
+          <CardHeader title={props.profile ? "Driver application" : "Driver onboarding"} action={<InfoTip text="Identity, licence, consented guarantor and orientation. Admin review is required before your first trip." />} />
           <form onSubmit={onboard} className="grid gap-4 p-5 sm:grid-cols-2">
             <Field label="Driver licence number"><Input value={form.licenceNumber} onChange={(e) => setForm({ ...form, licenceNumber: e.target.value })} required placeholder="LAG-DL-123456" /></Field>
             <Field label="Licence expiry"><Input type="date" value={form.licenceExpiry} onChange={(e) => setForm({ ...form, licenceExpiry: e.target.value })} /></Field>
@@ -209,7 +209,7 @@ export default function DriverClient(props: Props) {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Earnings & statements" subtitle="Gross, platform fee, taxes and net per completed trip." />
+          <CardHeader title="Earnings & statements" />
           {props.earnings.trips.length === 0 ? <div className="p-5 text-sm text-slate-400">No completed trips yet.</div> : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -239,7 +239,7 @@ export default function DriverClient(props: Props) {
         </Card>
 
         <Card>
-          <CardHeader title="Bonuses & rewards" subtitle="Published before opt-in. Never rewarded for speed or unsafe hours." />
+          <CardHeader title="Bonuses & rewards" action={<InfoTip text="Published before opt-in. Never rewarded for speed or unsafe hours." />} />
           <div className="space-y-3 p-5">
             {props.bonuses.length === 0 ? <div className="text-sm text-slate-400">No active bonuses on your corridors.</div> : null}
             {props.bonuses.map((b) => (

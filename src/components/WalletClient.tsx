@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDownLeft, ArrowUpRight, Coins, Gift, Leaf, Share2, Wallet } from "lucide-react";
+import { ArrowDownLeft, Gift, Leaf, Share2, Wallet } from "lucide-react";
 import { Alert, Badge, Button, Card, CardHeader, Field, Input, Select, Spinner, Stat, statusTone } from "./ui";
 import { formatNaira } from "@/lib/money";
 
@@ -60,14 +60,14 @@ export default function WalletClient(props: Props) {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <Stat label="WeMove wallet" value={formatNaira(walletMinor)} hint="Safeguarded passenger balance" tone="brand" icon={<Wallet className="h-5 w-5" />} />
-        <Stat label="Carbon Credits" value={formatNaira(props.carbonMinor)} hint="Restricted · applied at booking" tone="brand" icon={<Leaf className="h-5 w-5" />} />
-        <Stat label="Rewards" value={`${props.rewards.filter((r) => r.status === "granted").length}`} hint="Referral, loyalty and shared-ride rewards" tone="amber" icon={<Gift className="h-5 w-5" />} />
+        <Stat label="WeMove wallet" value={formatNaira(walletMinor)} tone="brand" icon={<Wallet className="h-5 w-5" />} />
+        <Stat label="Carbon Credits" value={formatNaira(props.carbonMinor)} tone="brand" icon={<Leaf className="h-5 w-5" />} />
+        <Stat label="Rewards" value={`${props.rewards.filter((r) => r.status === "granted").length}`} tone="amber" icon={<Gift className="h-5 w-5" />} />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Top up your wallet" subtitle={props.paymentsMock ? "Card, transfer and USSD top-ups are confirmed instantly." : "You will be redirected to the payment provider to complete the top-up."} />
+          <CardHeader title="Top up your wallet" subtitle={props.paymentsMock ? undefined : "You will be redirected to the payment provider to complete the top-up."} />
           <form onSubmit={topUp} className="space-y-4 p-5">
             {error ? <Alert tone="error">{error}</Alert> : null}
             {message ? <Alert tone="success">{message}</Alert> : null}
@@ -92,7 +92,7 @@ export default function WalletClient(props: Props) {
         </Card>
 
         <Card>
-          <CardHeader title="Carbon Credits" subtitle="Restricted credit that pays part or all of an eligible fare. Never withdrawable as cash." />
+          <CardHeader title="Carbon Credits" />
           <div className="space-y-3 p-5 text-sm">
             {props.carbonRule ? (
               <div className="rounded-xl bg-brand-soft/60 p-3 text-xs text-slate-700">
@@ -114,7 +114,7 @@ export default function WalletClient(props: Props) {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Refer a friend" subtitle="Reward is credited after your friend's first verified qualifying ride." />
+          <CardHeader title="Refer a friend" />
           <div className="space-y-3 p-5">
             <div className="flex flex-wrap items-center gap-2">
               <code className="rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold tracking-wide text-slate-800">{props.referral.code}</code>
@@ -134,7 +134,7 @@ export default function WalletClient(props: Props) {
         </Card>
 
         <Card>
-          <CardHeader title="Rewards" subtitle="Loyalty points, referrals, shared-ride credits and streaks." />
+          <CardHeader title="Rewards" />
           <div className="max-h-60 space-y-2 overflow-y-auto p-5 text-xs">
             {props.rewards.length === 0 ? <div className="text-slate-400">No rewards yet. Complete a ride to earn loyalty points.</div> : null}
             {props.rewards.map((r) => (
@@ -155,7 +155,7 @@ export default function WalletClient(props: Props) {
       </div>
 
       <Card>
-        <CardHeader title="Payment history" subtitle="Every top-up, trip authorisation and refund is idempotent and reconciled to the ledger." />
+        <CardHeader title="Payment history" />
         {props.payments.length === 0 ? <div className="p-5 text-sm text-slate-400">No payments yet.</div> : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -178,7 +178,6 @@ export default function WalletClient(props: Props) {
           </div>
         )}
       </Card>
-      <p className="flex items-center gap-1.5 text-[11px] text-slate-400"><Coins className="h-3 w-3" /> Wallet funds and Carbon Credits are not platform working capital. <ArrowUpRight className="h-3 w-3" /> Unused balances stay in segregated liability accounts.</p>
     </div>
   );
 }

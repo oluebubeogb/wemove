@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import {
   AlertTriangle, BadgeCheck, Car, CheckCircle2, ChevronDown, ChevronUp, Flag, MapPin, MessageCircle, Navigation, Play, Send, ShieldCheck, Square, Star, XCircle,
 } from "lucide-react";
-import { Alert, Badge, Button, Field, Input, Select, Spinner, Textarea, statusTone } from "./ui";
+import { Alert, Badge, Button, Field, InfoTip, Input, Select, Spinner, Textarea, statusTone } from "./ui";
 import MapView from "./MapView";
 import SosPanel from "./SosPanel";
 import { stateLabel } from "@/lib/trip-state";
@@ -303,7 +303,7 @@ export default function TripLive({ tripId, mode, bookingId, onChanged }: { tripI
 
               {trip.status === "searching" && isParty ? (
                 <Alert tone="info">
-                  <b>Finding your EV driver.</b> Your request is visible to approved EV drivers near your corridor. You can cancel for a full release of funds.
+                  <b>Finding your EV driver.</b> You can cancel for a full release of funds.
                 </Alert>
               ) : null}
 
@@ -338,7 +338,7 @@ export default function TripLive({ tripId, mode, bookingId, onChanged }: { tripI
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-brand"><ShieldCheck className="h-4 w-4" /> Boarding pass</div>
                       <div className="mt-1 text-3xl font-black tracking-[0.3em] text-slate-900">{booking.boarding_pin}</div>
-                      <p className="mt-1 text-xs text-slate-600">Give this 4-digit PIN or let the driver scan the rotating QR code only after you confirm the driver, the EV and the signed vehicle ID. {booking.qrSeconds ? `QR refreshes in about ${booking.qrSeconds}s.` : ""}</p>
+                      <p className="mt-1 text-xs text-slate-600">Share this PIN or QR only after you confirm the driver and EV. {booking.qrSeconds ? `QR refreshes in about ${booking.qrSeconds}s.` : ""}</p>
                     </div>
                   </div>
                 </div>
@@ -360,7 +360,9 @@ export default function TripLive({ tripId, mode, bookingId, onChanged }: { tripI
                     <Field label="Boarding PIN" className="w-40"><Input value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" placeholder="1234" className="text-center text-lg font-bold tracking-[0.3em]" /></Field>
                     <Button type="submit" disabled={pin.length < 4 || busy !== ""}>{busy ? <Spinner /> : <ShieldCheck className="h-4 w-4" />} Verify boarding</Button>
                   </div>
-                  <p className="mt-2 text-[11px] text-slate-400">Wrong PIN or a vehicle/driver mismatch blocks boarding and opens a help path automatically.</p>
+                  <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-400">
+                    <InfoTip text="Wrong PIN or a vehicle/driver mismatch blocks boarding and opens a help path automatically." />
+                  </div>
                 </form>
               ) : null}
 
@@ -477,7 +479,7 @@ export default function TripLive({ tripId, mode, bookingId, onChanged }: { tripI
                 <div className="rounded-xl border border-slate-200 p-3 text-xs text-slate-600">
                   <div className="font-semibold text-slate-900">Guest link</div>
                   <div className="mt-1 break-all font-mono text-[11px]">/guest/{booking.guest_access_token}</div>
-                  <p className="mt-1">Send this secure link to {booking.guest_name || "your traveller"}. They confirm identity there and get their own boarding PIN.</p>
+                  <p className="mt-1">Send this secure link to {booking.guest_name || "your traveller"}. They get their own boarding PIN there.</p>
                 </div>
               ) : null}
 

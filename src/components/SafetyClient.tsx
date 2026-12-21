@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Clock, MapPin, Radio, RefreshCw, ShieldAlert, Siren, Video } from "lucide-react";
-import { Alert, Badge, Button, Card, CardHeader, Empty, Spinner, Stat, statusTone } from "./ui";
+import { Alert, Badge, Button, Card, CardHeader, Empty, InfoTip, Spinner, Stat, statusTone } from "./ui";
 import MapView from "./MapView";
 
 type Incident = { id: string; trip_id: string | null; trip_ref: string | null; user_id: string; user_name: string; role: string; smart_sos_session_id: string | null; external_ref: string | null; status: string; started_at: string; ended_at: string | null; ended_by: string | null; last_location: { lat: number; lng: number; accuracy?: number; ts?: string } | null; livekit_room: string | null; metadata: Record<string, unknown>; location_count: string; user_phone: string | null; vehicle_plate: string | null; driver_name: string | null };
@@ -102,22 +102,22 @@ export default function SafetyClient({ operator, sosStatus, incidents, exception
         </div>
       </div>
 
-      {sosStatus.detail ? <Alert tone={sosStatus.ok ? "info" : "warning"} className="text-xs">Smart SOS bridge: {sosStatus.detail}. {!sosStatus.ok && sosStatus.mode === "disabled" ? "SOS still works: incidents are created locally with live location and a staffed case, without live audio/video." : ""}</Alert> : null}
+      {sosStatus.detail ? <Alert tone={sosStatus.ok ? "info" : "warning"} className="text-xs">Smart SOS bridge: {sosStatus.detail}. {!sosStatus.ok && sosStatus.mode === "disabled" ? "SOS still works locally with live location." : ""}</Alert> : null}
       {error ? <Alert tone="error">{error}</Alert> : null}
       {message ? <Alert tone="success">{message}</Alert> : null}
 
       <div className="grid gap-4 sm:grid-cols-4">
-        <Stat label="Active SOS" value={stats.activeIncidents} hint="Live incidents needing response" tone={stats.activeIncidents > 0 ? "red" : "brand"} icon={<Siren className="h-5 w-5" />} />
-        <Stat label="Open exceptions" value={stats.openExceptions} hint="Deviation, speeding, stops, reports" tone="amber" icon={<AlertTriangle className="h-5 w-5" />} />
+        <Stat label="Active SOS" value={stats.activeIncidents} tone={stats.activeIncidents > 0 ? "red" : "brand"} icon={<Siren className="h-5 w-5" />} />
+        <Stat label="Open exceptions" value={stats.openExceptions} tone="amber" icon={<AlertTriangle className="h-5 w-5" />} />
         <Stat label="Open support cases" value={stats.openCases} icon={<ShieldAlert className="h-5 w-5" />} />
-        <Stat label="Settled trips" value={stats.totalTrips} hint="History on platform" tone="brand" />
+        <Stat label="Settled trips" value={stats.totalTrips} tone="brand" />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-5">
         <Card className="lg:col-span-2">
-          <CardHeader title="SOS incidents" subtitle="Smart SOS sessions and local fallback cases." />
+          <CardHeader title="SOS incidents" />
           <div className="max-h-[520px] space-y-2 overflow-y-auto p-3">
-            {incidents.length === 0 ? <Empty title="No SOS incidents" hint="When a passenger or driver triggers SOS, the case appears here instantly." /> : null}
+            {incidents.length === 0 ? <Empty title="No SOS incidents" /> : null}
             {incidents.map((i) => {
               const active = ["active", "active_local", "starting"].includes(i.status);
               return (
@@ -135,7 +135,7 @@ export default function SafetyClient({ operator, sosStatus, incidents, exception
         </Card>
 
         <Card className="lg:col-span-3">
-          <CardHeader title={sel ? `Incident · ${sel.user_name} (${sel.role})` : "Incident detail"} subtitle={sel ? `${sel.trip_ref || "No trip"} · started ${new Date(sel.started_at).toLocaleString()}` : "Select an incident to view live location and media access."} action={sel && ["active", "active_local", "starting"].includes(sel.status) ? (
+          <CardHeader title={sel ? `Incident · ${sel.user_name} (${sel.role})` : "Incident detail"} subtitle={sel ? `${sel.trip_ref || "No trip"} · started ${new Date(sel.started_at).toLocaleString()}` : undefined} action={sel && ["active", "active_local", "starting"].includes(sel.status) ? (
             <div className="flex flex-wrap gap-2">
               {sel.smart_sos_session_id ? <Button size="sm" variant="secondary" onClick={() => getViewer(sel.id)} disabled={viewing}>{viewing ? <Spinner /> : <Video className="h-3.5 w-3.5" />} Get viewer token</Button> : null}
               <Button size="sm" variant="danger" onClick={() => post(`/api/safety/incidents/${sel.id}`, "PATCH", { status: "closed", notes: "Closed by safety desk" })} disabled={busy !== ""}>Close case</Button>
@@ -181,7 +181,7 @@ export default function SafetyClient({ operator, sosStatus, incidents, exception
                       <div><b>WebSocket URL:</b> <span className="font-mono">{viewer.url}</span></div>
                       <div><b>Token:</b> <span className="break-all font-mono">{viewer.token}</span></div>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-500">Use this access to join the room as a viewer. Access is short-lived and logged.</p>
+                    <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">Short-lived, logged viewer access <InfoTip text="Use this access to join the room as a viewer. Access is short-lived and logged." /></div>
                   </div>
                 )
               ) : null}
@@ -195,12 +195,12 @@ export default function SafetyClient({ operator, sosStatus, incidents, exception
               {sel.metadata && (sel.metadata as { smartSosError?: string }).smartSosError ? <Alert tone="warning" className="text-xs">{String((sel.metadata as { smartSosError?: string }).smartSosError)}</Alert> : null}
               {detailsOf(sel.metadata) ? <div className="rounded-lg bg-slate-50 p-2.5 text-[11px] text-slate-500">Metadata: {detailsOf(sel.metadata)}</div> : null}
             </div>
-          ) : <div className="p-5"><Empty title="No incident selected" hint="Active SOS cases appear at the top of the list." /></div>}
+          ) : <div className="p-5"><Empty title="No incident selected" /></div>}
         </Card>
       </div>
 
       <Card>
-        <CardHeader title="Live trips & telemetry health" subtitle="Stale location is flagged visibly. Route exceptions are raised automatically with GPS-credibility checks." />
+        <CardHeader title="Live trips & telemetry health" action={<InfoTip text="Stale location is flagged visibly. Route exceptions are raised automatically with GPS-credibility checks." />} />
         {activeTrips.length === 0 ? <div className="p-5 text-sm text-slate-400">No active trips right now.</div> : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -235,9 +235,9 @@ export default function SafetyClient({ operator, sosStatus, incidents, exception
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Safety & route exceptions" subtitle="Evidence-based review. No automatic driver debit from GPS alone." />
+          <CardHeader title="Safety & route exceptions" action={<InfoTip text="Evidence-based review. No automatic driver debit from GPS alone." />} />
           <div className="max-h-[460px] space-y-2 overflow-y-auto p-4">
-            {exceptions.length === 0 ? <Empty title="No exceptions" hint="Unexpected stops, route deviation, sustained speeding and in-trip reports appear here." /> : null}
+            {exceptions.length === 0 ? <Empty title="No exceptions" /> : null}
             {exceptions.map((e) => (
               <div key={e.id} className={`rounded-xl border p-3 text-sm ${["open", "reviewing"].includes(e.status) ? "border-amber-200 bg-amber-50/40" : "border-slate-200"}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -263,9 +263,9 @@ export default function SafetyClient({ operator, sosStatus, incidents, exception
         </Card>
 
         <Card>
-          <CardHeader title="Reports & support cases" subtitle="In-trip reports, SOS follow-ups, lost items and conduct cases." />
+          <CardHeader title="Reports & support cases" />
           <div className="max-h-[460px] space-y-2 overflow-y-auto p-4">
-            {cases.length === 0 ? <Empty title="No support cases" hint="Reports from passengers and drivers appear here with trip context." /> : null}
+            {cases.length === 0 ? <Empty title="No support cases" /> : null}
             {cases.map((c) => (
               <div key={c.id} className={`rounded-xl border p-3 text-sm ${["open", "in_review"].includes(c.status) ? "border-slate-300" : "border-slate-200 opacity-80"}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BadgeCheck, Car, Building2, MapPin, Phone, Plus, Save, ShieldCheck, Trash2, UserCircle, Users } from "lucide-react";
-import { Alert, Badge, Button, Card, CardHeader, Field, Input, Select, Spinner, Textarea } from "./ui";
+import { Alert, Badge, Button, Card, CardHeader, Field, InfoTip, Input, Select, Spinner, Textarea } from "./ui";
 import { PILOT_PLACES } from "@/lib/address";
 
 type Contact = { name: string; phone: string; relation?: string };
@@ -117,7 +117,7 @@ export default function ProfileClient({ user, contacts: initialContacts, places:
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Account" subtitle="Username is permanent. One login, capabilities vary by role." />
+          <CardHeader title="Account" action={<InfoTip text="Username is permanent. One login, capabilities vary by role." />} />
           <div className="space-y-4 p-5">
             <div className="grid gap-3 sm:grid-cols-2 text-sm">
               <div><div className="label">Username</div><div className="font-medium">{user.username}</div></div>
@@ -145,7 +145,7 @@ export default function ProfileClient({ user, contacts: initialContacts, places:
         </Card>
 
         <Card>
-          <CardHeader title="Preferences & safety" subtitle="Used for matching, accessibility and emergency response." />
+          <CardHeader title="Preferences & safety" />
           <form onSubmit={saveProfile} className="space-y-3 p-5">
             <Field label="Full name"><Input value={fullName} onChange={(e) => setFullName(e.target.value)} required /></Field>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -155,11 +155,11 @@ export default function ProfileClient({ user, contacts: initialContacts, places:
                 </Select>
               </Field>
               {genderLocked && gender ? (
-                <Field label="Gender" hint="This can no longer be changed.">
+                <Field label="Gender" hint="Locked.">
                   <div className="flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm capitalize">{gender}</div>
                 </Field>
               ) : (
-                <Field label="Gender" hint="You can set this only once. Choose Female to use Women Connect.">
+                <Field label={<span className="inline-flex items-center gap-1.5">Gender <InfoTip text="You can set this only once. Choose Female to use Women Connect." /></span>}>
                   <Select value={gender} onChange={(e) => { setGender(e.target.value); if (e.target.value !== "female") setWomenConnect(false); }}>
                     <option value="">Prefer not to say</option>
                     <option value="female">Female</option>
@@ -171,10 +171,10 @@ export default function ProfileClient({ user, contacts: initialContacts, places:
             {gender === "female" ? (
               <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 p-3 text-sm">
                 <input type="checkbox" className="mt-1" checked={womenConnect} onChange={(e) => setWomenConnect(e.target.checked)} />
-                <span><b>Women Connect</b><div className="text-[11px] text-slate-500">Prefer female drivers where available. We tell you if one cannot be found.</div></span>
+                <span><b>Women Connect</b><div className="text-[11px] text-slate-500">Prefer female drivers where available.</div></span>
               </label>
             ) : null}
-            <Field label="Accessibility needs" hint="Step-free pickup, wheelchair space, low-vision assistance…">
+            <Field label="Accessibility needs">
               <Textarea value={accessibility} onChange={(e) => setAccessibility(e.target.value)} maxLength={500} className="min-h-[60px] text-sm" />
             </Field>
             <div>
@@ -203,7 +203,7 @@ export default function ProfileClient({ user, contacts: initialContacts, places:
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Add a capability to this login" subtitle="No second account needed. Approval and vehicle requirements still apply." />
+          <CardHeader title="Add a capability to this login" action={<InfoTip text="No second account needed. Approval and vehicle requirements still apply." />} />
           <div className="grid gap-3 p-5 sm:grid-cols-3">
             {[
               { role: "driver", icon: <Car className="h-4 w-4" />, title: "Driver", text: "Onboard, add an EV and accept trips.", active: has("driver") },
@@ -220,7 +220,7 @@ export default function ProfileClient({ user, contacts: initialContacts, places:
         </Card>
 
         <Card>
-          <CardHeader title="Saved places" subtitle="Quick pickup and drop-off points." />
+          <CardHeader title="Saved places" />
           <div className="space-y-3 p-5">
             {places.map((p) => (
               <div key={p.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">

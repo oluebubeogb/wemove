@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { getAuthUser, hasRole } from "@/lib/auth";
 import { many, query, one } from "@/lib/db";
 import { formatNaira } from "@/lib/money";
-import { Badge, Card, CardHeader, Empty, Stat, statusTone } from "@/components/ui";
+import { Badge, Card, CardHeader, Empty, InfoTip, Stat, statusTone } from "@/components/ui";
 import { Building2, Landmark, Leaf, ReceiptText, Users } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -71,15 +71,15 @@ export default async function GovernmentPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Outstanding tax & levy liabilities" value={formatNaira(totalLiability)} hint="Segregated by jurisdiction in the ledger" tone="brand" icon={<ReceiptText className="h-5 w-5" />} />
+        <Stat label="Outstanding tax & levy liabilities" value={formatNaira(totalLiability)} tone="brand" icon={<ReceiptText className="h-5 w-5" />} />
         <Stat label="Settled trips" value={Number(aggregate?.trips || 0)} hint={`${aggregate?.passengers || 0} passengers · ${aggregate?.drivers || 0} drivers`} icon={<Users className="h-5 w-5" />} />
-        <Stat label="EVs registered" value={Number(aggregate?.vehicles || 0)} hint="EV-only registry" tone="brand" icon={<Leaf className="h-5 w-5" />} />
-        <Stat label="Carbon Credits applied" value={formatNaira(Number(aggregate?.carbon_used || 0))} hint="Restricted credits used against fares" tone="amber" icon={<Leaf className="h-5 w-5" />} />
+        <Stat label="EVs registered" value={Number(aggregate?.vehicles || 0)} tone="brand" icon={<Leaf className="h-5 w-5" />} />
+        <Stat label="Carbon Credits applied" value={formatNaira(Number(aggregate?.carbon_used || 0))} tone="amber" icon={<Leaf className="h-5 w-5" />} />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Revenue liabilities by jurisdiction" subtitle="Taxes and levies are liabilities, not platform revenue. Remittances require maker-checker approval." />
+          <CardHeader title="Revenue liabilities by jurisdiction" action={<InfoTip text="Taxes and levies are liabilities, not platform revenue. Remittances require maker-checker approval." />} />
           <div className="space-y-3 p-5">
             {liabilities.length === 0 ? <Empty title="No tax liabilities yet" hint="They appear as soon as trips settle." /> : liabilities.map((l) => (
               <div key={l.jurisdiction} className="flex items-center justify-between rounded-xl border border-slate-200 p-3.5">
@@ -88,20 +88,19 @@ export default async function GovernmentPage() {
               </div>
             ))}
             <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
-              <div className="font-semibold text-slate-800">Active tax & levy rules (effective-dated)</div>
+              <div className="flex items-center gap-1.5 font-semibold text-slate-800">Active tax & levy rules <InfoTip text="Illustrative pilot configuration. Confirm statutory basis, rates and collection authority with legal and tax advisers." /></div>
               {rules.filter((r) => r.active).map((r) => (
                 <div key={`${r.jurisdiction}-${r.name}`} className="mt-1 flex flex-wrap justify-between gap-2 border-b border-slate-200 pb-1">
                   <span>{r.jurisdiction} · {r.name} <span className="text-slate-400">({r.basis.replace(/_/g, " ")})</span></span>
                   <span className="font-medium">{r.basis === "fixed_per_trip" ? formatNaira(r.fixed_minor) : `${(r.rate_bps / 100).toFixed(2)}%${r.cap_minor != null ? ` · cap ${formatNaira(r.cap_minor)}` : ""}`}</span>
                 </div>
               ))}
-              <p className="mt-2 text-[11px] text-slate-400">Illustrative pilot configuration. Confirm statutory basis, rates and collection authority with legal and tax advisers.</p>
             </div>
           </div>
         </Card>
 
         <Card>
-          <CardHeader title="Tax revenue posted by day" subtitle="Credits to government tax liability accounts from settled trips." />
+          <CardHeader title="Tax revenue posted by day" />
           {revenueDaily.length === 0 ? <div className="p-5 text-sm text-slate-400">No revenue posted yet.</div> : (
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2">Day</th><th className="px-5 py-2 text-right">Levies posted</th></tr></thead>
@@ -114,7 +113,7 @@ export default async function GovernmentPage() {
       </div>
 
       <Card>
-        <CardHeader title="Public incentive programmes" subtitle={`Approved budgets ${formatNaira(totalBudget)} · reserved ${formatNaira(totalReserved)} · spent ${formatNaira(totalSpent)}. No programme can spend beyond its approved budget.`} />
+        <CardHeader title="Public incentive programmes" subtitle={`Approved ${formatNaira(totalBudget)} · reserved ${formatNaira(totalReserved)} · spent ${formatNaira(totalSpent)}`} action={<InfoTip text="No programme can spend beyond its approved budget." />} />
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
@@ -143,7 +142,7 @@ export default async function GovernmentPage() {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Remittances" subtitle="Maker-checker approved and bank-confirmed payments to government accounts." />
+          <CardHeader title="Remittances" action={<InfoTip text="Maker-checker approved and bank-confirmed payments to government accounts." />} />
           {remittances.length === 0 ? <div className="p-5 text-sm text-slate-400">No remittances prepared yet. Finance admins prepare and approve remittances from the Admin console.</div> : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -165,7 +164,7 @@ export default async function GovernmentPage() {
         </Card>
 
         <Card>
-          <CardHeader title="Aggregate trip settlement (last 14 active days)" subtitle="No personal addresses, names or live locations are exposed in this portal." />
+          <CardHeader title="Aggregate trip settlement (last 14 active days)" action={<InfoTip text="No personal addresses, names or live locations are exposed in this portal." />} />
           {tripsDaily.length === 0 ? <div className="p-5 text-sm text-slate-400">No settled trips yet.</div> : (
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2">Day</th><th className="px-5 py-2 text-right">Trips</th><th className="px-5 py-2 text-right">Service value</th><th className="px-5 py-2 text-right">Carbon Credits</th><th className="px-5 py-2 text-right">Cash payable</th></tr></thead>

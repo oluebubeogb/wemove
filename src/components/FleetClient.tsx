@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BadgeCheck, BatteryCharging, Building2, Car, ClipboardCheck, Plus, Unlink, UserCheck } from "lucide-react";
-import { Alert, Badge, Button, Card, CardHeader, Field, Input, Select, Spinner, Stat, statusTone, Textarea } from "./ui";
+import { Alert, Badge, Button, Card, CardHeader, Field, InfoTip, Input, Select, Spinner, Stat, statusTone, Textarea } from "./ui";
 
 type Vehicle = { id: string; plate: string; make: string; model: string; year: number | null; colour: string; capacity: number; ownership_type: string; cooperative_name: string | null; owner_name: string; status: string; inspection_expires_at: string | null; public_identifier: string; active_driver_id: string | null; active_driver_name: string | null; last_inspection_at: string | null };
 type Driver = { id: string; full_name: string; username: string; status: string; vehicle_plate: string | null };
@@ -67,14 +67,14 @@ export default function FleetClient({ vehicles, drivers, canManage }: { vehicles
       {!canManage ? <Alert tone="info">Your login does not have fleet capability yet. Enable &quot;Own a ride / fleet&quot; from your <a href="/app/profile" className="font-semibold underline">profile</a>.</Alert> : null}
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <Stat label="EVs in registry" value={vehicles.length} hint="Electric only — no petrol or diesel" tone="brand" icon={<BatteryCharging className="h-5 w-5" />} />
-        <Stat label="Valid inspections" value={`${validCount}/${vehicles.length}`} hint="Expired or failed blocks new assignments" tone="amber" icon={<ClipboardCheck className="h-5 w-5" />} />
-        <Stat label="Active assignments" value={assignedCount} hint="Date-stamped driver ↔ vehicle links" icon={<UserCheck className="h-5 w-5" />} />
+        <Stat label="EVs in registry" value={vehicles.length} tone="brand" icon={<BatteryCharging className="h-5 w-5" />} />
+        <Stat label="Valid inspections" value={`${validCount}/${vehicles.length}`} tone="amber" icon={<ClipboardCheck className="h-5 w-5" />} />
+        <Stat label="Active assignments" value={assignedCount} icon={<UserCheck className="h-5 w-5" />} />
       </div>
 
       {canManage && showAdd ? (
         <Card>
-          <CardHeader title="Register an EV" subtitle="EVs only. You can add a vehicle as an individual, an investor, or through a cooperative society." />
+          <CardHeader title="Register an EV" action={<InfoTip text="EVs only. You can add a vehicle as an individual, an investor, or through a cooperative society. A new EV needs an approved inspection before driver assignment." />} />
           <form onSubmit={addVehicle} className="grid gap-4 p-5 sm:grid-cols-3">
             <Field label="Make"><Input value={vform.make} onChange={(e) => setVform({ ...vform, make: e.target.value })} placeholder="BYD" required /></Field>
             <Field label="Model"><Input value={vform.model} onChange={(e) => setVform({ ...vform, model: e.target.value })} placeholder="Atto 3" required /></Field>
@@ -97,7 +97,6 @@ export default function FleetClient({ vehicles, drivers, canManage }: { vehicles
             ) : null}
             <div className="sm:col-span-3 flex flex-wrap items-center gap-3">
               <Button type="submit" disabled={busy !== ""}>{busy.includes("/api/fleet/vehicles") && !busy.includes("/inspection") && !busy.includes("/assign") ? <Spinner /> : <Car className="h-4 w-4" />} Register EV</Button>
-              <span className="text-xs text-slate-500">Energy type is fixed to electric. A new EV needs an approved inspection before driver assignment.</span>
             </div>
           </form>
         </Card>
@@ -105,7 +104,7 @@ export default function FleetClient({ vehicles, drivers, canManage }: { vehicles
 
       <div className="space-y-4">
         {vehicles.length === 0 ? (
-          <Card className="p-8 text-center text-sm text-slate-500">No vehicles yet. Add your first electric vehicle to start earning on WeMove.</Card>
+          <Card className="p-8 text-center text-sm text-slate-500">No vehicles yet.</Card>
         ) : null}
         {vehicles.map((v) => {
           const ins = inspectionState(v);
@@ -167,7 +166,7 @@ export default function FleetClient({ vehicles, drivers, canManage }: { vehicles
                   <Field label="Evidence URL (optional)" className="sm:col-span-2"><Input value={iform.evidenceUrl} onChange={(e) => setIform({ ...iform, evidenceUrl: e.target.value })} placeholder="https://…" /></Field>
                   <div className="sm:col-span-4">
                     <Button type="submit" size="sm" disabled={busy !== ""}>{busy.includes("/inspection") ? <Spinner /> : <ClipboardCheck className="h-3.5 w-3.5" />} Save inspection</Button>
-                    <span className="ml-3 text-[11px] text-slate-500">A failed inspection suspends the vehicle and blocks new assignments until an approved renewal is recorded.</span>
+                    <span className="ml-3 inline-flex align-middle"><InfoTip text="A failed inspection suspends the vehicle and blocks new assignments until an approved renewal is recorded." /></span>
                   </div>
                 </form>
               ) : null}
@@ -190,7 +189,7 @@ export default function FleetClient({ vehicles, drivers, canManage }: { vehicles
                   >
                     <UserCheck className="h-3.5 w-3.5" /> Assign
                   </Button>
-                  <span className="text-[11px] text-slate-400">Pending drivers can be assigned, but only approved drivers can go online. Every change is dated and logged.</span>
+                  <InfoTip text="Pending drivers can be assigned, but only approved drivers can go online. Every change is dated and logged." />
                 </div>
               ) : null}
             </Card>

@@ -44,7 +44,16 @@ function Recenter({ points, pickMode }: { points: [number, number][]; pickMode?:
   return null;
 }
 
-export default function LeafletMap({ origin, destination, route, driver, sos, pickMode, onPick, className }: MapViewProps) {
+function Focus({ focus }: { focus?: MapViewProps["focus"] }) {
+  const map = useMap();
+  useEffect(() => {
+    if (!focus) return;
+    map.flyTo([focus.lat, focus.lng], focus.zoom ?? 15, { animate: true, duration: 0.9 });
+  }, [map, focus?.lat, focus?.lng, focus?.zoom, focus?.key]);
+  return null;
+}
+
+export default function LeafletMap({ origin, destination, route, driver, sos, pickMode, onPick, focus, className }: MapViewProps) {
   const points = useMemo(() => {
     const pts: [number, number][] = [];
     if (route && route.length > 0) pts.push(...route);
@@ -70,6 +79,7 @@ export default function LeafletMap({ origin, destination, route, driver, sos, pi
         {sos ? <Marker position={[sos.lat, sos.lng]} icon={dotIcon("#dc2626", "SOS")} /> : null}
         <ClickHandler onPick={onPick} />
         <Recenter points={points} pickMode={pickMode} />
+        <Focus focus={focus} />
       </MapContainer>
     </div>
   );

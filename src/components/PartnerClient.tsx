@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BadgeCheck, BatteryCharging, CheckCircle2, Handshake, RefreshCw } from "lucide-react";
-import { Alert, Badge, Button, Card, CardHeader, Field, Input, Select, Spinner, Stat, statusTone } from "./ui";
+import { Alert, Badge, Button, Card, CardHeader, Field, InfoTip, Input, Select, Spinner, Stat, statusTone } from "./ui";
 import { formatNaira } from "@/lib/money";
 
 type Programme = { id: string; name: string; jurisdiction: string; budget_minor: string; reserved_minor: string; spent_minor: string; active: boolean };
@@ -50,13 +50,13 @@ export default function PartnerClient({ partner, redemptions, programmes }: { pa
         <>
           <div className="flex items-center gap-2 text-sm text-slate-600"><BadgeCheck className="h-4 w-4 text-brand" /> Signed in for partner <b className="text-slate-900">{partner.name}</b> <Badge tone="brand">{partner.type}</Badge></div>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Stat label="Redemptions" value={redemptions.length} hint="All time" tone="brand" icon={<BatteryCharging className="h-5 w-5" />} />
-            <Stat label="Total value" value={formatNaira(total)} hint="Charged to incentive programmes" />
-            <Stat label="Reconciled" value={`${reconciled.length}/${redemptions.length}`} hint="Partner payable settled" tone="amber" icon={<CheckCircle2 className="h-5 w-5" />} />
+            <Stat label="Redemptions" value={redemptions.length} tone="brand" icon={<BatteryCharging className="h-5 w-5" />} />
+            <Stat label="Total value" value={formatNaira(total)} />
+            <Stat label="Reconciled" value={`${reconciled.length}/${redemptions.length}`} tone="amber" icon={<CheckCircle2 className="h-5 w-5" />} />
           </div>
 
           <Card>
-            <CardHeader title="Confirm a redemption" subtitle="Driver and vehicle must be linked, the vehicle must be electric, and the programme must have approved budget left." />
+            <CardHeader title="Confirm a redemption" action={<InfoTip text="Driver and vehicle must be linked, the vehicle must be electric, and the programme must have approved budget left." />} />
             <form
               className="grid gap-4 p-5 sm:grid-cols-3"
               onSubmit={async (e) => {
@@ -86,7 +86,7 @@ export default function PartnerClient({ partner, redemptions, programmes }: { pa
           </Card>
 
           <Card>
-            <CardHeader title="Redemptions" subtitle="Reconcile a confirmed redemption to settle the partner payable." />
+            <CardHeader title="Redemptions" action={<InfoTip text="Reconcile a confirmed redemption to settle the partner payable." />} />
             {redemptions.length === 0 ? <div className="p-5 text-sm text-slate-400">No redemptions yet.</div> : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">

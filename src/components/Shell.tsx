@@ -9,6 +9,7 @@ import {
 import type { AuthUser } from "@/lib/auth";
 import type { Branding } from "@/lib/config";
 import { cn } from "./ui";
+import GlobalSearch from "./GlobalSearch";
 
 type NavItem = { href: string; label: string; icon: React.ReactNode; roles: string[]; exact?: boolean };
 
@@ -113,8 +114,7 @@ export default function Shell({ user, branding, children }: { user: AuthUser; br
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {user.roles.includes("admin") ? <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">Admin</span> : null}
-            <Link href="/" className="hidden rounded-lg px-3 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 sm:block">Public site</Link>
+            <GlobalSearch />
           </div>
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">{children}</main>

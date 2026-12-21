@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CalendarClock, Check, Leaf, Loader2, LocateFixed, MapPin, Search, Sparkles, UserPlus, Users, Wallet, X } from "lucide-react";
+import { ArrowRight, Check, Leaf, Loader2, MapPin, Search, Sparkles, UserPlus, Users, Wallet, X } from "lucide-react";
 import { Alert, Badge, Button, Field, Input, Select, Spinner, Textarea } from "./ui";
 import MapView from "./MapView";
 import { formatNaira } from "@/lib/money";
@@ -41,9 +41,9 @@ type Props = {
 };
 
 const CATEGORIES = [
-  { code: "Go", title: "Go", blurb: "On-demand electric ride, door to door" },
-  { code: "Share", title: "Share", blurb: "Same-route shared seat · save 20% · ≤ 10 min detour" },
-  { code: "Commute", title: "Commute", blurb: "Scheduled corridor journey · save 20% + 5%" },
+  { code: "Go", title: "Go", blurb: "A car to yourself, door to door." },
+  { code: "Share", title: "Share", blurb: "Share the car with others going your way. Pay less." },
+  { code: "Commute", title: "Commute", blurb: "Plan your daily ride ahead and pay less." },
 ];
 
 function localInput(date: Date) {
@@ -57,13 +57,15 @@ export default function BookClient(props: Props) {
   const [origin, setOrigin] = useState<Place | null>(null);
   const [destination, setDestination] = useState<Place | null>(null);
   const [pickMode, setPickMode] = useState<"origin" | "destination" | null>(null);
+  const [pickNote, setPickNote] = useState("");
+  const [mapFocus, setMapFocus] = useState<{ lat: number; lng: number; zoom?: number; key?: number } | null>(null);
   const [departure, setDeparture] = useState(() => localInput(new Date(Date.now() + 20 * 60000)));
   const [partySize, setPartySize] = useState(1);
   const [paymentMethod, setPaymentMethod] = useState("wallet");
   const [groupId, setGroupId] = useState(props.groups[0]?.id || "");
   const [womenConnect, setWomenConnect] = useState(false);
   const [poolConsent, setPoolConsent] = useState(false);
-  const [useCarbon, setUseCarbon] = useState(true);
+  const [useCarbon, setUseCarbon] = useState(false);
   const [programmeId, setProgrammeId] = useState("");
   const [guestMode, setGuestMode] = useState(false);
   const [guestName, setGuestName] = useState("");
@@ -119,8 +121,52 @@ export default function BookClient(props: Props) {
     if (pickMode === "origin") setOrigin(place);
     else setDestination(place);
     setPickMode(null);
+    setPickNote("");
     setSuccess(null);
   }, [pickMode]);
+
+  // Clicking the Pickup / Drop-off label starts map picking, uses the current location, and animates the map there.
+  const activatePick = useCallback((mode: "origin" | "destination") => {
+    setPickMode(mode);
+    setSuccess(null);
+    setPickNote("");
+    const fallback = mode === "origin" ? (origin || destination) : (destination || origin);
+    if (typeof navigator !== "undefined" && "geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = Number(pos.coords.latitude.toFixed(6));
+          const lng = Number(pos.coords.longitude.toFixed(6));
+          const place: Place = { lat, lng, label: "Current location", address: `${lat.toFixed(4)}, ${lng.toFixed(4)} (your location)` };
+          if (mode === "origin") setOrigin(place);
+          else setDestination(place);
+          setMapFocus({ lat, lng, zoom: 15, key: Date.now() });
+          setPickNote(`Using your current location for ${mode === "origin" ? "pickup" : "drop-off"}. Click the map to change it.`);
+        },
+        () => {
+          setPickNote(`Location is off. Click the map to set your ${mode === "origin" ? "pickup" : "drop-off"}.`);
+          setMapFocus({ lat: fallback?.lat ?? 6.5244, lng: fallback?.lng ?? 3.3792, zoom: 14, key: Date.now() });
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+      );
+    } else {
+      setPickNote(`Click the map to set your ${mode === "origin" ? "pickup" : "drop-off"}.`);
+    }
+  }, [origin, destination]);
+
+  // Prefill pickup / drop-off when the global search links here.
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const from = sp.get("from");
+    const to = sp.get("to");
+    if (from) {
+      const p = props.places.find((x) => x.label.toLowerCase() === from.toLowerCase());
+      if (p) setOrigin(p);
+    }
+    if (to) {
+      const p = props.places.find((x) => x.label.toLowerCase() === to.toLowerCase());
+      if (p) setDestination(p);
+    }
+  }, [props.places]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -198,15 +244,11 @@ export default function BookClient(props: Props) {
           <div className="card p-4 sm:p-5">
             <div className="flex items-center justify-between">
               <h2 className="section-title">Where are you going?</h2>
-              <div className="flex gap-1.5 text-xs">
-                <button type="button" onClick={() => setPickMode(pickMode === "origin" ? null : "origin")} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-medium ${pickMode === "origin" ? "border-brand bg-brand text-brand-fg" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}><LocateFixed className="h-3.5 w-3.5" /> Pickup on map</button>
-                <button type="button" onClick={() => setPickMode(pickMode === "destination" ? null : "destination")} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-medium ${pickMode === "destination" ? "border-brand bg-brand text-brand-fg" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}><LocateFixed className="h-3.5 w-3.5" /> Drop-off on map</button>
-              </div>
             </div>
-            {pickMode ? <Alert tone="info" className="mt-3">Tap the map to set your {pickMode === "origin" ? "pickup" : "drop-off"} point. <button type="button" className="underline" onClick={() => setPickMode(null)}>Cancel</button></Alert> : null}
+            {pickMode ? <Alert tone="info" className="mt-3">{pickNote || `Click the map to set your ${pickMode === "origin" ? "pickup" : "drop-off"}.`} <button type="button" className="underline" onClick={() => { setPickMode(null); setPickNote(""); }}>Cancel</button></Alert> : null}
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <PlacePicker label="Pickup" value={origin} onChange={(p) => { setOrigin(p); setSuccess(null); }} places={props.places} accent="brand" />
-              <PlacePicker label="Drop-off" value={destination} onChange={(p) => { setDestination(p); setSuccess(null); }} places={props.places} accent="amber" />
+              <PlacePicker label="Pickup" value={origin} onChange={(p) => { setOrigin(p); setSuccess(null); }} places={props.places} accent="brand" picking={pickMode === "origin"} onPickOnMap={() => activatePick("origin")} />
+              <PlacePicker label="Drop-off" value={destination} onChange={(p) => { setDestination(p); setSuccess(null); }} places={props.places} accent="amber" picking={pickMode === "destination"} onPickOnMap={() => activatePick("destination")} />
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {props.places.slice(0, 6).map((p) => (
@@ -220,6 +262,7 @@ export default function BookClient(props: Props) {
                 destination={destination}
                 route={quote?.routePath || null}
                 pickMode={pickMode}
+                focus={mapFocus}
                 onPick={(lat, lng) => setPinned(lat, lng)}
               />
             </div>
@@ -273,8 +316,8 @@ export default function BookClient(props: Props) {
             {paymentMethod === "wallet" && walletShort ? (
               <Alert tone="warning" className="mt-3">Wallet balance is below the payable amount. <Link href="/app/wallet" className="font-semibold underline">Top up your wallet</Link></Alert>
             ) : null}
-            {paymentMethod !== "wallet" ? (
-              <p className="mt-2 text-[11px] text-slate-500">{props.paymentsMock ? "Payment is confirmed instantly when you book." : "You will complete payment with the payment provider. Your booking starts after payment is confirmed."}</p>
+            {paymentMethod !== "wallet" && !props.paymentsMock ? (
+              <p className="mt-2 text-[11px] text-slate-500">You will complete payment with the payment provider. Your booking starts after payment is confirmed.</p>
             ) : null}
 
             <div className="mt-4 space-y-2.5 rounded-xl bg-slate-50 p-3 text-sm">
@@ -286,7 +329,7 @@ export default function BookClient(props: Props) {
               ) : null}
               <label className="flex items-start gap-2.5">
                 <input type="checkbox" className="mt-1" checked={useCarbon} onChange={(e) => setUseCarbon(e.target.checked)} />
-                <span><b>Use Carbon Credits</b> <span className="text-slate-500">— balance {formatNaira(props.carbonMinor)} (restricted, applied at booking).</span></span>
+                <span><b>Use Carbon Credits</b> <span className="text-slate-500">— balance {formatNaira(props.carbonMinor)}</span></span>
               </label>
               {props.programmes.length > 0 ? (
                 <div>
@@ -318,7 +361,7 @@ export default function BookClient(props: Props) {
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <Field label="Traveller name"><Input value={guestName} onChange={(e) => setGuestName(e.target.value)} placeholder="Chika Obi" /></Field>
                   <Field label="Traveller phone"><Input value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} placeholder="+234..." /></Field>
-                  <p className="text-[11px] text-slate-500 sm:col-span-2">You pay. The traveller gets a secure link to confirm identity (time-limited photo or accessible alternative) and receives their own boarding PIN. Communication is masked.</p>
+                  <p className="text-[11px] text-slate-500 sm:col-span-2">You pay. The traveller gets a secure link and their own boarding PIN.</p>
                 </div>
               ) : null}
             </div>
@@ -338,7 +381,7 @@ export default function BookClient(props: Props) {
               {!origin || !destination ? (
                 <div className="rounded-xl border border-dashed border-slate-200 p-5 text-center text-sm text-slate-500">
                   <MapPin className="mx-auto mb-2 h-5 w-5 text-slate-400" />
-                  Choose a pickup and drop-off to see arrival estimate, fare components, savings, taxes and Carbon Credits.
+                  Choose a pickup and drop-off to see your fare.
                 </div>
               ) : quoteError ? (
                 <Alert tone="error">{quoteError}</Alert>
@@ -380,7 +423,6 @@ export default function BookClient(props: Props) {
                     Confirm &amp; pay {formatNaira(quote.breakdown.payableMinor)}
                     <ArrowRight className="h-4 w-4" />
                   </Button>
-                  <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400"><CalendarClock className="h-3 w-3" /> Free cancellation before boarding · fare fixed at booking</div>
                 </>
               ) : null}
             </div>
@@ -391,7 +433,7 @@ export default function BookClient(props: Props) {
   );
 }
 
-function PlacePicker({ label, value, onChange, places, accent }: { label: string; value: Place | null; onChange: (p: Place | null) => void; places: PlaceResult[]; accent: "brand" | "amber" }) {
+function PlacePicker({ label, value, onChange, places, accent, picking, onPickOnMap }: { label: string; value: Place | null; onChange: (p: Place | null) => void; places: PlaceResult[]; accent: "brand" | "amber"; picking?: boolean; onPickOnMap?: () => void }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlaceResult[]>([]);
   const [open, setOpen] = useState(false);
@@ -461,7 +503,15 @@ function PlacePicker({ label, value, onChange, places, accent }: { label: string
 
   return (
     <div ref={boxRef} className="relative">
-      <div className="label flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${accent === "brand" ? "bg-brand" : "bg-amber-500"}`} /> {label}</div>
+      <button
+        type="button"
+        onClick={onPickOnMap}
+        title={`Click to set ${label.toLowerCase()} on the map`}
+        className={`label flex items-center gap-2 text-left transition hover:text-brand ${picking ? "text-brand" : ""}`}
+      >
+        <span className={`pick-ring ${accent === "brand" ? "text-brand" : "text-amber-500"}`} aria-hidden />
+        <span className="underline decoration-dotted underline-offset-2">{label} · set on map</span>
+      </button>
       {value ? (
         <div className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
           <div className="min-w-0">

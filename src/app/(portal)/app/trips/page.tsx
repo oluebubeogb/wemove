@@ -55,7 +55,7 @@ export default async function TripsPage() {
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Completed trips</h2>
         {completedTrips.size === 0 ? (
-          <Empty icon={<History className="h-5 w-5" />} title="No completed trips yet" hint="Book your first EV ride from the Book a ride page." />
+          <Empty icon={<History className="h-5 w-5" />} title="No completed trips yet" />
         ) : (
           [...completedTrips.values()].map((r) => <TripLive key={`c-${r.trip_id}`} tripId={r.trip_id as string} bookingId={r.id} mode="passenger" />)
         )}

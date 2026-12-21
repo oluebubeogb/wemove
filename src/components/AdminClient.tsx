@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Activity, BadgeCheck, Banknote, Building2, Car, CheckCircle2, CreditCard, Gift, Landmark, Layers, ListChecks, Map as MapIcon, Percent, ReceiptText, RefreshCw, ScrollText, Settings2, ShieldCheck, Users, Wallet,
+  Activity, BadgeCheck, Banknote, Building2, Car, CheckCircle2, CreditCard, Gift, Landmark, Layers, ListChecks, Map as MapIcon, Pencil, Percent, ReceiptText, RefreshCw, ScrollText, Settings2, ShieldCheck, Users, Wallet,
 } from "lucide-react";
-import { Alert, Badge, Button, Card, CardHeader, Empty, Field, Input, Select, Spinner, Stat, Textarea, statusTone } from "./ui";
+import { Alert, Badge, Button, Card, CardHeader, Empty, Field, InfoTip, Input, Select, Spinner, Stat, Textarea, statusTone } from "./ui";
 import { formatNaira } from "@/lib/money";
+import GeofenceMap from "./GeofenceMap";
 
 type Row = Record<string, any>;
 
@@ -54,6 +55,89 @@ const ngn = (v: unknown) => formatNaira(Number(v || 0));
 const minor = (naira: unknown) => Math.round(Number(naira || 0) * 100);
 const pctBps = (p: unknown) => Math.round(Number(p || 0) * 100);
 
+const PAGE_SIZES = [25, 50, 100];
+
+/** Client-side list pagination with 25 / 50 / 100 and a custom size. */
+function usePaged<T>(items: T[] | undefined, initial = 25) {
+  const list = items || [];
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSizeState] = useState(initial);
+  const pages = Math.max(1, Math.ceil(list.length / pageSize));
+  const safePage = Math.min(page, pages);
+  return {
+    slice: list.slice((safePage - 1) * pageSize, safePage * pageSize),
+    page: safePage,
+    setPage: (p: number) => setPage(Math.max(1, p)),
+    pageSize,
+    setPageSize: (s: number) => {
+      setPageSizeState(Math.min(500, Math.max(1, Math.floor(s) || 25)));
+      setPage(1);
+    },
+    total: list.length,
+  };
+}
+
+function Pager({ page, pageSize, total, onPage, onPageSize }: { page: number; pageSize: number; total: number; onPage: (p: number) => void; onPageSize: (s: number) => void }) {
+  const [custom, setCustom] = useState("");
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const to = Math.min(total, page * pageSize);
+  const isPreset = PAGE_SIZES.includes(pageSize);
+  const [showCustom, setShowCustom] = useState(!isPreset);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+      <span>
+        {total === 0 ? "No rows" : `Showing ${from}–${to} of ${total}`}
+      </span>
+      <div className="flex flex-wrap items-center gap-2">
+        <span>Rows</span>
+        <Select
+          className="h-8 w-24 text-xs"
+          value={showCustom ? "custom" : String(pageSize)}
+          onChange={(e) => {
+            if (e.target.value === "custom") {
+              setShowCustom(true);
+            } else {
+              setShowCustom(false);
+              onPageSize(Number(e.target.value));
+            }
+          }}
+        >
+          {PAGE_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+          <option value="custom">Custom…</option>
+        </Select>
+        {showCustom ? (
+          <form
+            className="flex items-center gap-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const n = Number(custom);
+              if (Number.isFinite(n) && n >= 1) {
+                onPageSize(n);
+                setCustom("");
+              }
+            }}
+          >
+            <Input type="number" min={1} max={500} value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="e.g. 30" className="h-8 w-20 text-xs" aria-label="Custom rows per page" />
+            <Button type="submit" size="sm" variant="secondary">Apply</Button>
+          </form>
+        ) : null}
+        <div className="flex items-center gap-1">
+          <Button type="button" size="sm" variant="secondary" disabled={page <= 1} onClick={() => onPage(page - 1)}>Prev</Button>
+          <span className="px-1">Page {page} of {pages}</span>
+          <Button type="button" size="sm" variant="secondary" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const NIGERIAN_STATES = [
+  "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno", "Cross River", "Delta", "Ebonyi", "Edo",
+  "Ekiti", "Enugu", "FCT Abuja", "Gombe", "Imo", "Jigawa", "Kaduna", "Kano", "Katsina", "Kebbi", "Kogi", "Kwara", "Lagos",
+  "Nasarawa", "Niger", "Ogun", "Ondo", "Osun", "Oyo", "Plateau", "Rivers", "Sokoto", "Taraba", "Yobe", "Zamfara",
+];
+
 export default function AdminClient({ adminName, adminId }: { adminName: string; adminId: string }) {
   const [tab, setTab] = useState("overview");
   const [data, setData] = useState<Record<string, any>>({});
@@ -62,19 +146,27 @@ export default function AdminClient({ adminName, adminId }: { adminName: string;
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [userQuery, setUserQuery] = useState("");
+  const [userPageSize, setUserPageSize] = useState(25);
+  const pagingRef = useRef({ q: "", page: 1, pageSize: 25 });
 
-  const load = useCallback(async (t: string, q?: string) => {
+  const load = useCallback(async (t: string, paging?: { q?: string; page?: number; pageSize?: number }) => {
     setLoading(true);
     try {
       if (t === "carbon") {
-        const [c, u] = await Promise.all([fetch("/api/admin/carbon", { cache: "no-store" }).then((r) => r.json()), fetch("/api/admin/users", { cache: "no-store" }).then((r) => r.json())]);
+        const [c, u] = await Promise.all([fetch("/api/admin/carbon", { cache: "no-store" }).then((r) => r.json()), fetch("/api/admin/users?pageSize=100", { cache: "no-store" }).then((r) => r.json())]);
         setData((d) => ({ ...d, carbon: c, carbonUsers: u.user?.message ? [] : u.users }));
       } else if (t === "programmes") {
         const [p, r] = await Promise.all([fetch("/api/admin/programmes", { cache: "no-store" }).then((r) => r.json()), fetch("/api/admin/remittances", { cache: "no-store" }).then((r) => r.json())]);
         setData((d) => ({ ...d, programmes: p, remittanceLiabilities: r.liabilities }));
+      } else if (t === "users") {
+        const cur = { ...pagingRef.current, ...(paging || {}) };
+        pagingRef.current = cur;
+        const res = await fetch(`/api/admin/users?q=${encodeURIComponent(cur.q || "")}&page=${cur.page || 1}&pageSize=${cur.pageSize || 25}`, { cache: "no-store" });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || "Could not load data");
+        setData((prev) => ({ ...prev, users: d }));
       } else {
-        const url = t === "users" && q ? `/api/admin/users?q=${encodeURIComponent(q)}` : ENDPOINTS[t];
-        const res = await fetch(url, { cache: "no-store" });
+        const res = await fetch(ENDPOINTS[t], { cache: "no-store" });
         const d = await res.json();
         if (!res.ok) throw new Error(d.error || "Could not load data");
         setData((prev) => ({ ...prev, [t]: d }));
@@ -88,7 +180,20 @@ export default function AdminClient({ adminName, adminId }: { adminName: string;
 
   useEffect(() => {
     setError(""); setMessage("");
-    void load(tab, tab === "users" ? userQuery : undefined);
+    // Deep links from global search, e.g. /admin?tab=taxes or /admin?tab=users&q=ada
+    const sp = new URLSearchParams(window.location.search);
+    const initialTab = sp.get("tab");
+    const initialQ = sp.get("q") || "";
+    if (initialQ) {
+      setUserQuery(initialQ);
+      pagingRef.current = { ...pagingRef.current, q: initialQ, page: 1 };
+    }
+    const nextTab = initialTab && TABS.some((t) => t.id === initialTab) && initialTab !== tab ? initialTab : tab;
+    if (nextTab !== tab) {
+      setTab(nextTab);
+      return;
+    }
+    void load(nextTab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, load]);
 
@@ -99,7 +204,7 @@ export default function AdminClient({ adminName, adminId }: { adminName: string;
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || d.message || "Request failed");
       setMessage(d.message || successMsg || "Saved");
-      await load(tab, tab === "users" ? userQuery : undefined);
+      await load(tab);
       return d;
     } catch (e) {
       setError((e as Error).message);
@@ -117,7 +222,7 @@ export default function AdminClient({ adminName, adminId }: { adminName: string;
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><Settings2 className="h-6 w-6 text-brand" /> Admin console</h1>
         </div>
-        <Button size="sm" variant="secondary" onClick={() => load(tab, tab === "users" ? userQuery : undefined)} disabled={loading}>{loading ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />} Refresh</Button>
+        <Button size="sm" variant="secondary" onClick={() => load(tab)} disabled={loading}>{loading ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />} Refresh</Button>
       </div>
 
       {error ? <Alert tone="error">{error}</Alert> : null}
@@ -131,7 +236,7 @@ export default function AdminClient({ adminName, adminId }: { adminName: string;
 
       {tab === "overview" ? <Overview d={d} /> : null}
       {tab === "drivers" ? <Drivers d={d} call={call} busy={busy} /> : null}
-      {tab === "users" ? <UsersTab d={d} call={call} busy={busy} adminId={adminId} query={userQuery} setQuery={setUserQuery} search={() => load("users", userQuery)} canEditRoles={true} /> : null}
+      {tab === "users" ? <UsersTab d={d} call={call} busy={busy} adminId={adminId} query={userQuery} setQuery={setUserQuery} search={() => load("users", { q: userQuery, page: 1, pageSize: userPageSize })} canEditRoles={true} page={d.page || 1} pageSize={d.pageSize || userPageSize} onPaging={(p, s) => { setUserPageSize(s); load("users", { q: userQuery, page: p, pageSize: s }); }} /> : null}
       {tab === "roles" ? <RolesTab d={d} call={call} busy={busy} /> : null}
       {tab === "fares" ? <FaresTab d={d} call={call} busy={busy} /> : null}
       {tab === "taxes" ? <TaxesTab d={d} call={call} busy={busy} /> : null}
@@ -189,15 +294,16 @@ function Overview({ d }: { d: Row }) {
 
 /* ---------------------------------- Drivers ---------------------------------- */
 function Drivers({ d, call, busy }: TabProps) {
+  const pg = usePaged<Row>(d.drivers);
   if (!d.drivers) return <Empty title="Loading drivers…" />;
   return (
     <Card>
-      <CardHeader title="Driver onboarding & status" subtitle="Approve only after licence, guarantor consent and orientation are complete. Suspension removes the driver from availability." />
+      <CardHeader title="Driver onboarding & status" subtitle="Suspension removes the driver from availability." action={<InfoTip text="Approve only after licence, guarantor consent and orientation are complete." />} />
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2.5">Driver</th><th className="px-5 py-2.5">Checks</th><th className="px-5 py-2.5">Vehicle</th><th className="px-5 py-2.5">Status</th><th className="px-5 py-2.5 text-right">Actions</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
-            {d.drivers.map((r: Row) => (
+            {pg.slice.map((r: Row) => (
               <tr key={r.user_id}>
                 <td className="px-5 py-2.5"><div className="font-medium">{r.full_name}</div><div className="text-xs text-slate-500">@{r.username} · {r.phone || "no phone"} · {r.gender || "—"}</div></td>
                 <td className="px-5 py-2.5 text-xs">
@@ -218,6 +324,7 @@ function Drivers({ d, call, busy }: TabProps) {
           </tbody>
         </table>
       </div>
+      <Pager page={pg.page} pageSize={pg.pageSize} total={pg.total} onPage={pg.setPage} onPageSize={pg.setPageSize} />
     </Card>
   );
 }
@@ -227,18 +334,19 @@ type TabProps = { d: Row; call: (url: string, method: string, body?: Row, succes
 /* ---------------------------------- Users ---------------------------------- */
 const BUILTIN_ROLES = ["passenger", "driver", "fleet_owner", "employer", "safety_desk", "government", "partner", "admin"];
 
-function UsersTab({ d, call, busy, adminId, query, setQuery, search }: TabProps & { adminId: string; query: string; setQuery: (v: string) => void; search: () => void; canEditRoles: boolean }) {
+function UsersTab({ d, call, busy, adminId, query, setQuery, search, page, pageSize, onPaging }: TabProps & { adminId: string; query: string; setQuery: (v: string) => void; search: () => void; canEditRoles: boolean; page: number; pageSize: number; onPaging: (page: number, pageSize: number) => void }) {
   const [drafts, setDrafts] = useState<Record<string, string[]>>({});
   if (!d.users) return <Empty title="Loading users…" />;
   const allRoles = [...BUILTIN_ROLES, ...((d.customRoles || []) as string[])];
   return (
     <Card>
-      <CardHeader title="Users & roles" subtitle="Add or remove capabilities on one account (role-flexible login). Deactivation blocks sign-in immediately." action={
+      <CardHeader title="Users & roles" action={<InfoTip text="Add or remove capabilities on one account. Deactivation blocks sign-in immediately." />} />
+      <div className="flex justify-end border-b border-slate-100 px-5 py-3">
         <div className="flex gap-2">
           <Input className="h-9 w-52 text-sm" placeholder="Search name, username, email" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") search(); }} />
           <Button size="sm" variant="secondary" onClick={search}>Search</Button>
         </div>
-      } />
+      </div>
       <div className="max-h-[640px] overflow-auto">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 border-b border-slate-100 bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2.5">User</th><th className="px-5 py-2.5">Roles</th><th className="px-5 py-2.5">Status</th><th className="px-5 py-2.5" /></tr></thead>
@@ -270,6 +378,7 @@ function UsersTab({ d, call, busy, adminId, query, setQuery, search }: TabProps 
           </tbody>
         </table>
       </div>
+      <Pager page={page} pageSize={pageSize} total={Number(d.total ?? d.users.length)} onPage={(p) => onPaging(p, pageSize)} onPageSize={(s) => onPaging(1, s)} />
     </Card>
   );
 }
@@ -282,7 +391,7 @@ function RolesTab({ d, call, busy }: TabProps) {
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader title="Built-in roles" subtitle="Core capabilities stay fixed so the safety model cannot be weakened by accident. Add custom roles for extra teams." />
+        <CardHeader title="Built-in roles" action={<InfoTip text="Core capabilities stay fixed so the safety model cannot be weakened by accident. Add custom roles for extra teams." />} />
         <div className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-4">
           {d.builtIn.map((r: Row) => (
             <div key={r.name} className="rounded-xl border border-slate-200 p-3.5">
@@ -295,9 +404,9 @@ function RolesTab({ d, call, busy }: TabProps) {
       </Card>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Custom roles" subtitle="Assign them from the Users tab." />
+          <CardHeader title="Custom roles" />
           <div className="space-y-2 p-5">
-            {(d.customRoles || []).length === 0 ? <Empty title="No custom roles yet" hint="Example: a support agent role with only the support permission." /> : null}
+            {(d.customRoles || []).length === 0 ? <Empty title="No custom roles yet" /> : null}
             {(d.customRoles || []).map((r: Row) => (
               <div key={r.id} className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 p-3">
                 <div>
@@ -340,7 +449,7 @@ function FaresTab({ d, call, busy }: TabProps) {
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader title="Fare policy versions" subtitle="Every version is kept for audit. Publishing a new version deactivates the old one for that jurisdiction." />
+        <CardHeader title="Fare policy versions" action={<InfoTip text="Every version is kept for audit. Publishing a new version deactivates the old one for that jurisdiction." />} />
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2.5">Ver</th><th className="px-5 py-2.5">Name</th><th className="px-5 py-2.5">Jurisdiction</th><th className="px-5 py-2.5 text-right">Base</th><th className="px-5 py-2.5 text-right">₦/km</th><th className="px-5 py-2.5 text-right">₦/min</th><th className="px-5 py-2.5 text-right">Platform</th><th className="px-5 py-2.5 text-right">Shared disc.</th><th className="px-5 py-2.5">Status</th><th className="px-5 py-2.5" /></tr></thead>
@@ -364,7 +473,7 @@ function FaresTab({ d, call, busy }: TabProps) {
         </div>
       </Card>
       <Card>
-        <CardHeader title="Publish a new fare policy version" subtitle="All amounts in naira. Percentages are entered as percent (e.g. 15 = 15%). Category multipliers default to Go 1.0, Share 1.0, Commute 0.95." />
+        <CardHeader title="Publish a new fare policy version" action={<InfoTip text="All amounts in naira. Percentages are entered as percent (e.g. 15 = 15%). Category multipliers default to Go 1.0, Share 1.0, Commute 0.95." />} />
         <form
           className="grid gap-4 p-5 sm:grid-cols-4"
           onSubmit={(e) => {
@@ -398,12 +507,28 @@ function FaresTab({ d, call, busy }: TabProps) {
 
 /* ---------------------------------- Taxes ---------------------------------- */
 function TaxesTab({ d, call, busy }: TabProps) {
-  const [f, setF] = useState({ jurisdiction: "Lagos", name: "", taxType: "levy", basis: "percent_of_fare", rate: 0, fixed: 0, cap: "", collectionParty: "", filingCycle: "monthly" });
+  const emptyForm = { id: "", jurisdiction: "Lagos", name: "", taxType: "levy", basis: "percent_of_fare", rate: 0, fixed: 0, cap: "", collectionParty: "", filingCycle: "monthly", active: true };
+  const [f, setF] = useState(emptyForm);
   if (!d.rules) return <Empty title="Loading tax rules…" />;
+  function startEdit(r: Row) {
+    setF({
+      id: r.id,
+      jurisdiction: r.jurisdiction || "Lagos",
+      name: r.name || "",
+      taxType: r.tax_type || "levy",
+      basis: r.basis || "percent_of_fare",
+      rate: Number(r.rate_bps || 0) / 100,
+      fixed: Number(r.fixed_minor || 0) / 100,
+      cap: r.cap_minor != null && Number(r.cap_minor) > 0 ? String(Number(r.cap_minor) / 100) : "",
+      collectionParty: r.collection_party || "",
+      filingCycle: r.filing_cycle || "monthly",
+      active: !!r.active,
+    });
+  }
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader title="Tax & levy rules" subtitle="Effective-dated liabilities to government. They are never counted as platform revenue." />
+        <CardHeader title="Tax & levy rules" action={<InfoTip text="Effective-dated liabilities to government. They are never counted as platform revenue." />} />
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2.5">Jurisdiction</th><th className="px-5 py-2.5">Rule</th><th className="px-5 py-2.5">Basis</th><th className="px-5 py-2.5 text-right">Rate / amount</th><th className="px-5 py-2.5">Collector</th><th className="px-5 py-2.5">Status</th><th className="px-5 py-2.5" /></tr></thead>
@@ -416,7 +541,12 @@ function TaxesTab({ d, call, busy }: TabProps) {
                   <td className="px-5 py-2.5 text-right text-xs">{r.basis === "fixed_per_trip" ? ngn(r.fixed_minor) : `${(r.rate_bps / 100).toFixed(2)}%`}{r.cap_minor != null && Number(r.cap_minor) > 0 ? <div className="text-slate-400">cap {ngn(r.cap_minor)}</div> : null}</td>
                   <td className="px-5 py-2.5 text-xs text-slate-600">{r.collection_party || "State"}</td>
                   <td className="px-5 py-2.5"><Badge tone={r.active ? "green" : "slate"}>{r.active ? "active" : "inactive"}</Badge></td>
-                  <td className="px-5 py-2.5 text-right"><Button size="sm" variant="ghost" disabled={busy !== ""} onClick={() => call("/api/admin/tax-rules", "PATCH", { id: r.id, active: !r.active })}>{r.active ? "Deactivate" : "Activate"}</Button></td>
+                  <td className="px-5 py-2.5 text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button size="sm" variant="secondary" disabled={busy !== ""} onClick={() => startEdit(r)}><Pencil className="h-3 w-3" /> Edit</Button>
+                      <Button size="sm" variant="ghost" disabled={busy !== ""} onClick={() => call("/api/admin/tax-rules", "PATCH", { id: r.id, active: !r.active })}>{r.active ? "Deactivate" : "Activate"}</Button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -424,12 +554,17 @@ function TaxesTab({ d, call, busy }: TabProps) {
         </div>
       </Card>
       <Card>
-        <CardHeader title="Add a tax / levy rule" subtitle="Illustrative configuration only. Confirm the statutory basis, rates and collection authority with legal and tax advisers before go-live." />
+        <CardHeader title={f.id ? `Edit tax / levy rule` : "Add a tax / levy rule"} action={<InfoTip text="Illustrative configuration only. Confirm the statutory basis, rates and collection authority with legal and tax advisers before go-live." />} />
         <form
           className="grid gap-4 p-5 sm:grid-cols-4"
           onSubmit={(e) => {
             e.preventDefault();
-            call("/api/admin/tax-rules", "POST", { jurisdiction: f.jurisdiction, name: f.name, taxType: f.taxType, basis: f.basis, rateBps: pctBps(f.rate), fixedMinor: minor(f.fixed), capMinor: f.cap === "" ? null : minor(f.cap), collectionParty: f.collectionParty, filingCycle: f.filingCycle }).then((r) => { if (r) setF({ ...f, name: "", rate: 0, fixed: 0, cap: "" }); });
+            const body = { jurisdiction: f.jurisdiction, name: f.name, taxType: f.taxType, basis: f.basis, rateBps: pctBps(f.rate), fixedMinor: minor(f.fixed), capMinor: f.cap === "" ? null : minor(f.cap), collectionParty: f.collectionParty, filingCycle: f.filingCycle };
+            if (f.id) {
+              call("/api/admin/tax-rules", "PATCH", { id: f.id, ...body, active: f.active }).then((r) => { if (r) setF(emptyForm); });
+            } else {
+              call("/api/admin/tax-rules", "POST", body).then((r) => { if (r) setF({ ...emptyForm, jurisdiction: f.jurisdiction, taxType: f.taxType, basis: f.basis, collectionParty: f.collectionParty, filingCycle: f.filingCycle }); });
+            }
           }}
         >
           <Field label="Jurisdiction"><Input value={f.jurisdiction} onChange={(e) => setF({ ...f, jurisdiction: e.target.value })} required /></Field>
@@ -445,7 +580,10 @@ function TaxesTab({ d, call, busy }: TabProps) {
           {f.basis === "fixed_per_trip" ? <Field label="Fixed amount (₦)"><Input type="number" min={0} value={f.fixed} onChange={(e) => setF({ ...f, fixed: Number(e.target.value) })} /></Field> : <Field label="Rate (%)"><Input type="number" min={0} max={100} step={0.05} value={f.rate} onChange={(e) => setF({ ...f, rate: Number(e.target.value) })} /></Field>}
           <Field label="Cap (₦, optional)"><Input type="number" min={0} value={f.cap} onChange={(e) => setF({ ...f, cap: e.target.value })} placeholder="No cap" /></Field>
           <Field label="Collection party"><Input value={f.collectionParty} onChange={(e) => setF({ ...f, collectionParty: e.target.value })} placeholder="Lagos State Government" /></Field>
-          <div className="sm:col-span-4"><Button type="submit" disabled={busy !== ""}>Add tax rule</Button></div>
+          <div className="flex flex-wrap items-center gap-2 sm:col-span-4">
+            <Button type="submit" disabled={busy !== ""}>{f.id ? "Save changes" : "Add tax rule"}</Button>
+            {f.id ? <Button type="button" variant="ghost" onClick={() => setF(emptyForm)}>Cancel edit</Button> : null}
+          </div>
         </form>
       </Card>
     </div>
@@ -457,18 +595,19 @@ function CarbonTab({ d, call, busy }: TabProps) {
   const [rule, setRule] = useState({ percent: 5, maxPerRide: 500, maxPerUserDaily: 1000, categories: ["Go", "Share", "Commute"] as string[], corridors: "" });
   const [grant, setGrant] = useState({ userId: "", amount: 500, reason: "Goodwill grant" });
   const cats = ["Go", "Share", "Commute", "Circle", "Plus", "Access", "Business", "Reserve"];
+  const balPg = usePaged<Row>(d.balances);
   if (!d.rules) return <Empty title="Loading Carbon Credits…" />;
   const users: Row[] = dataUsers(d);
   return (
     <div className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-3">
-        <Stat label="Restricted credit pool" value={ngn(d.poolBalanceMinor)} hint="Backs all issued Carbon Credits. Never convertible to cash." tone="brand" icon={<Gift className="h-5 w-5" />} />
-        <Stat label="Rule versions" value={(d.rules || []).length} hint="Only one rule is active at a time" />
-        <Stat label="User balances" value={(d.balances || []).length} hint="Top holders" tone="amber" />
+        <Stat label="Restricted credit pool" value={ngn(d.poolBalanceMinor)} tone="brand" icon={<Gift className="h-5 w-5" />} />
+        <Stat label="Rule versions" value={(d.rules || []).length} />
+        <Stat label="User balances" value={(d.balances || []).length} tone="amber" />
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Carbon Credit rules" subtitle="Restricted loyalty credits calculated from fare paid, within per-ride and daily caps." />
+          <CardHeader title="Carbon Credit rules" action={<InfoTip text="Restricted loyalty credits calculated from fare paid, within per-ride and daily caps." />} />
           <div className="space-y-2 p-5">
             {(d.rules || []).map((r: Row) => (
               <div key={r.id} className="rounded-xl border border-slate-200 p-3 text-sm">
@@ -498,7 +637,7 @@ function CarbonTab({ d, call, busy }: TabProps) {
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Grant restricted Carbon Credits" subtitle="Backed by the pool. Non-withdrawable, non-transferable, expire after 12 months." />
+          <CardHeader title="Grant restricted Carbon Credits" action={<InfoTip text="Backed by the pool. Non-withdrawable, non-transferable, expire after 12 months." />} />
           <form className="grid gap-3 p-5 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); call("/api/admin/carbon", "POST", { type: "grant", userId: grant.userId, amountMinor: minor(grant.amount), reason: grant.reason }); }}>
             <Field label="User" className="sm:col-span-2"><Select value={grant.userId} onChange={(e) => setGrant({ ...grant, userId: e.target.value })} required><option value="">Select user…</option>{users.map((u: Row) => <option key={u.id} value={u.id}>{u.full_name} (@{u.username})</option>)}</Select></Field>
             <Field label="Amount (₦)"><Input type="number" min={1} value={grant.amount} onChange={(e) => setGrant({ ...grant, amount: Number(e.target.value) })} /></Field>
@@ -512,10 +651,11 @@ function CarbonTab({ d, call, busy }: TabProps) {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2">User</th><th className="px-5 py-2 text-right">Balance</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {(d.balances || []).map((b: Row) => <tr key={b.user_id}><td className="px-5 py-2">{b.full_name} <span className="text-xs text-slate-400">@{b.username}</span></td><td className="px-5 py-2 text-right font-medium">{ngn(b.balance_minor)}</td></tr>)}
+                {balPg.slice.map((b: Row) => <tr key={b.user_id}><td className="px-5 py-2">{b.full_name} <span className="text-xs text-slate-400">@{b.username}</span></td><td className="px-5 py-2 text-right font-medium">{ngn(b.balance_minor)}</td></tr>)}
               </tbody>
             </table>
           </div>
+          <Pager page={balPg.page} pageSize={balPg.pageSize} total={balPg.total} onPage={balPg.setPage} onPageSize={balPg.setPageSize} />
         </Card>
       </div>
     </div>
@@ -527,7 +667,21 @@ function dataUsers(d: Row): Row[] { return d.carbonUsers || []; }
 function ProgrammesTab({ d, call, busy }: TabProps) {
   const [f, setF] = useState({ name: "", type: "passenger_subsidy", sponsor: "Lagos State Government", jurisdiction: "Lagos", budget: 1_000_000, perRide: 500, fundNow: true, notes: "" });
   const [tops, setTops] = useState<Record<string, number>>({});
+  const [editId, setEditId] = useState("");
+  const [edit, setEdit] = useState({ name: "", sponsor: "", jurisdiction: "Lagos", perRide: 0, notes: "", endsAt: "" });
+  const resPg = usePaged<Row>(d.reservations);
   if (!d.programmes) return <Empty title="Loading programmes…" />;
+  function startEdit(p: Row) {
+    setEditId(p.id);
+    setEdit({
+      name: p.name || "",
+      sponsor: p.sponsor || "",
+      jurisdiction: p.jurisdiction || "Lagos",
+      perRide: Number((p.rules || {}).per_ride_minor || 0) / 100,
+      notes: (p.rules || {}).notes || "",
+      endsAt: p.ends_at ? new Date(p.ends_at).toISOString().slice(0, 10) : "",
+    });
+  }
   return (
     <div className="space-y-5">
       <div className="grid gap-4 md:grid-cols-2">
@@ -551,9 +705,30 @@ function ProgrammesTab({ d, call, busy }: TabProps) {
               <div className="mt-2 text-xs text-slate-500">Per-ride cap {ngn((p.rules || {}).per_ride_minor)} · ends {p.ends_at ? new Date(p.ends_at).toLocaleDateString() : "open"}</div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="secondary" disabled={busy !== ""} onClick={() => call("/api/admin/programmes", "PATCH", { id: p.id, active: !p.active })}>{p.active ? "Deactivate" : "Activate"}</Button>
+                <Button size="sm" variant="secondary" disabled={busy !== ""} onClick={() => (editId === p.id ? setEditId("") : startEdit(p))}><Pencil className="h-3 w-3" /> {editId === p.id ? "Close" : "Edit"}</Button>
                 <Input type="number" min={100} step={100} className="h-8 w-32 text-xs" placeholder="Top-up ₦" value={tops[p.id] ?? ""} onChange={(e) => setTops({ ...tops, [p.id]: Number(e.target.value) })} />
                 <Button size="sm" variant="outline" disabled={busy !== "" || !tops[p.id]} onClick={() => call("/api/admin/programmes", "PATCH", { id: p.id, topUpMinor: minor(tops[p.id]) }).then((r) => { if (r) setTops({ ...tops, [p.id]: 0 }); })}><Wallet className="h-3.5 w-3.5" /> Add funds</Button>
               </div>
+              {editId === p.id ? (
+                <form
+                  className="mt-3 grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:grid-cols-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    call("/api/admin/programmes", "PATCH", {
+                      id: p.id, name: edit.name, sponsor: edit.sponsor, jurisdiction: edit.jurisdiction,
+                      perRideMinor: minor(edit.perRide), notes: edit.notes || null, endsAt: edit.endsAt || null,
+                    }).then((r) => { if (r) setEditId(""); });
+                  }}
+                >
+                  <Field label="Programme name" className="sm:col-span-2"><Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} required minLength={3} /></Field>
+                  <Field label="Sponsor"><Input value={edit.sponsor} onChange={(e) => setEdit({ ...edit, sponsor: e.target.value })} required /></Field>
+                  <Field label="Jurisdiction"><Input value={edit.jurisdiction} onChange={(e) => setEdit({ ...edit, jurisdiction: e.target.value })} required /></Field>
+                  <Field label="Per-ride cap (₦)"><Input type="number" min={1} value={edit.perRide} onChange={(e) => setEdit({ ...edit, perRide: Number(e.target.value) })} /></Field>
+                  <Field label="Ends (optional)"><Input type="date" value={edit.endsAt} onChange={(e) => setEdit({ ...edit, endsAt: e.target.value })} /></Field>
+                  <Field label="Notes" className="sm:col-span-2"><Textarea value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} /></Field>
+                  <div className="flex gap-2 sm:col-span-2"><Button type="submit" size="sm" disabled={busy !== ""}>Save changes</Button><Button type="button" size="sm" variant="ghost" onClick={() => setEditId("")}>Cancel</Button></div>
+                </form>
+              ) : null}
             </Card>
           );
         })}
@@ -561,7 +736,7 @@ function ProgrammesTab({ d, call, busy }: TabProps) {
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Create a sponsor programme" subtitle="Budget is capped and cannot be overspent. Funds are posted to a restricted programme account." />
+          <CardHeader title="Create a sponsor programme" action={<InfoTip text="Budget is capped and cannot be overspent. Funds are posted to a restricted programme account." />} />
           <form className="grid gap-4 p-5 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); call("/api/admin/programmes", "POST", { ...f, budgetMinor: minor(f.budget), perRideMinor: minor(f.perRide) }).then((r) => { if (r) setF({ ...f, name: "", notes: "" }); }); }}>
             <Field label="Programme name" className="sm:col-span-2"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Student commute support 2027" required minLength={3} /></Field>
             <Field label="Type"><Select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}><option value="passenger_subsidy">Passenger subsidy</option><option value="driver_incentive">Driver incentive</option></Select></Field>
@@ -579,10 +754,11 @@ function ProgrammesTab({ d, call, busy }: TabProps) {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2">Programme / user</th><th className="px-5 py-2 text-right">Amount</th><th className="px-5 py-2">Status</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {(d.reservations || []).map((r: Row) => <tr key={r.id}><td className="px-5 py-2 text-xs">@{r.username || "—"}<div className="text-slate-400">{new Date(r.created_at).toLocaleString()}</div></td><td className="px-5 py-2 text-right">{ngn(r.amount_minor)}</td><td className="px-5 py-2"><Badge tone={statusTone(r.status)}>{r.status}</Badge></td></tr>)}
+                {resPg.slice.map((r: Row) => <tr key={r.id}><td className="px-5 py-2 text-xs">@{r.username || "—"}<div className="text-slate-400">{new Date(r.created_at).toLocaleString()}</div></td><td className="px-5 py-2 text-right">{ngn(r.amount_minor)}</td><td className="px-5 py-2"><Badge tone={statusTone(r.status)}>{r.status}</Badge></td></tr>)}
               </tbody>
             </table>
           </div>
+          <Pager page={resPg.page} pageSize={resPg.pageSize} total={resPg.total} onPage={resPg.setPage} onPageSize={resPg.setPageSize} />
         </Card>
       </div>
     </div>
@@ -591,23 +767,26 @@ function ProgrammesTab({ d, call, busy }: TabProps) {
 
 /* ---------------------------------- Payouts ---------------------------------- */
 function PayoutsTab({ d, call, busy }: TabProps) {
+  const payablesPg = usePaged<Row>(d.payables, 50);
+  const payoutsPg = usePaged<Row>(d.payouts, 50);
   if (!d.payables) return <Empty title="Loading payouts…" />;
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader title="Driver payable balances" subtitle="Pay out only cleared driver payable balances. Payouts post to the ledger and the payments table." />
+        <CardHeader title="Driver payable balances" action={<InfoTip text="Pay out only cleared driver payable balances. Payouts post to the ledger and the payments table." />} />
         {(d.payables || []).length === 0 ? <div className="p-5 text-sm text-slate-400">No driver payables yet.</div> : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2.5">Driver</th><th className="px-5 py-2.5 text-right">Cleared payable</th><th className="px-5 py-2.5 text-right" /></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {d.payables.map((p: Row) => (
+                {payablesPg.slice.map((p: Row) => (
                   <tr key={p.user_id}><td className="px-5 py-2.5 font-medium">{p.full_name} <span className="text-xs font-normal text-slate-400">@{p.username}</span></td><td className="px-5 py-2.5 text-right font-medium">{ngn(p.payable_minor)}</td><td className="px-5 py-2.5 text-right"><Button size="sm" disabled={busy !== "" || p.payable_minor <= 0} onClick={() => call("/api/admin/payouts", "POST", { driverUserId: p.user_id, amountMinor: Number(p.payable_minor) })}><Banknote className="h-3.5 w-3.5" /> Pay full balance</Button></td></tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
+        <Pager page={payablesPg.page} pageSize={payablesPg.pageSize} total={payablesPg.total} onPage={payablesPg.setPage} onPageSize={payablesPg.setPageSize} />
       </Card>
       <Card>
         <CardHeader title="Payout history" />
@@ -615,10 +794,11 @@ function PayoutsTab({ d, call, busy }: TabProps) {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2.5">Date</th><th className="px-5 py-2.5">Driver</th><th className="px-5 py-2.5">Reference</th><th className="px-5 py-2.5 text-right">Amount</th><th className="px-5 py-2.5">Status</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {d.payouts.map((p: Row) => <tr key={p.id}><td className="px-5 py-2.5 text-xs">{new Date(p.created_at).toLocaleString()}</td><td className="px-5 py-2.5">{p.full_name}</td><td className="px-5 py-2.5 font-mono text-xs">{p.provider_ref}</td><td className="px-5 py-2.5 text-right">{ngn(p.amount_minor)}</td><td className="px-5 py-2.5"><Badge tone={statusTone(p.status)}>{p.status}</Badge></td></tr>)}
+              {payoutsPg.slice.map((p: Row) => <tr key={p.id}><td className="px-5 py-2.5 text-xs">{new Date(p.created_at).toLocaleString()}</td><td className="px-5 py-2.5">{p.full_name}</td><td className="px-5 py-2.5 font-mono text-xs">{p.provider_ref}</td><td className="px-5 py-2.5 text-right">{ngn(p.amount_minor)}</td><td className="px-5 py-2.5"><Badge tone={statusTone(p.status)}>{p.status}</Badge></td></tr>)}
             </tbody>
           </table>
         )}
+        <Pager page={payoutsPg.page} pageSize={payoutsPg.pageSize} total={payoutsPg.total} onPage={payoutsPg.setPage} onPageSize={payoutsPg.setPageSize} />
       </Card>
     </div>
   );
@@ -628,22 +808,71 @@ function PayoutsTab({ d, call, busy }: TabProps) {
 function BonusesTab({ d, call, busy }: TabProps) {
   const now = new Date();
   const [f, setF] = useState({ title: "", description: "", eligibleArea: "Ikeja", rideCount: 10, value: 5000, cap: 50_000, fundingSource: "Platform marketing", verificationRule: "Completed EV trips verified by trip settlement", startsAt: now.toISOString().slice(0, 16), endsAt: new Date(now.getTime() + 30 * 86400000).toISOString().slice(0, 16) });
+  const [editId, setEditId] = useState("");
+  const [edit, setEdit] = useState({ title: "", description: "", eligibleArea: "", rideCount: 1, value: 0, cap: 0, fundingSource: "", verificationRule: "", startsAt: "", endsAt: "" });
+  const bonusesPg = usePaged<Row>(d.bonuses);
+  const claimsPg = usePaged<Row>(d.claims, 50);
   if (!d.bonuses) return <Empty title="Loading bonuses…" />;
+  const toLocal = (iso: string) => {
+    const dt = new Date(iso);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+  };
+  function startEdit(b: Row) {
+    setEditId(b.id);
+    setEdit({
+      title: b.title || "", description: b.description || "", eligibleArea: b.eligible_area || "", rideCount: Number(b.ride_count || 1),
+      value: Number(b.value_minor || 0) / 100, cap: Number(b.cap_minor || 0) / 100, fundingSource: b.funding_source || "",
+      verificationRule: b.verification_rule || "", startsAt: toLocal(b.starts_at), endsAt: toLocal(b.ends_at),
+    });
+  }
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader title="Driver bonuses" subtitle="Published before opt-in. Every claim is verified against settled trips." />
+        <CardHeader title="Driver bonuses" action={<InfoTip text="Published before opt-in. Every claim is verified against settled trips." />} />
         {(d.bonuses || []).length === 0 ? <div className="p-5 text-sm text-slate-400">No bonuses yet.</div> : (
-          <div className="grid gap-3 p-5 md:grid-cols-2">
-            {d.bonuses.map((b: Row) => (
-              <div key={b.id} className="rounded-xl border border-slate-200 p-3.5 text-sm">
-                <div className="flex items-start justify-between gap-2"><div><div className="font-semibold">{b.title}</div><div className="text-xs text-slate-500">{b.description}</div></div><Badge tone={b.active ? "green" : "slate"}>{b.active ? "active" : "paused"}</Badge></div>
-                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600"><span>{b.ride_count} rides</span><span>Value {ngn(b.value_minor)}</span><span>Cap {ngn(b.cap_minor)}</span><span>{b.eligible_area || "All areas"}</span></div>
-                <div className="mt-1 text-[11px] text-slate-500">{new Date(b.starts_at).toLocaleDateString()} – {new Date(b.ends_at).toLocaleDateString()} · {b.funding_source}</div>
-                <Button size="sm" variant="secondary" className="mt-2" disabled={busy !== ""} onClick={() => call("/api/admin/bonuses", "PATCH", { id: b.id, active: !b.active })}>{b.active ? "Pause" : "Activate"}</Button>
-              </div>
-            ))}
-          </div>
+          <>
+            <div className="grid gap-3 p-5 md:grid-cols-2">
+              {bonusesPg.slice.map((b: Row) => (
+                <div key={b.id} className="rounded-xl border border-slate-200 p-3.5 text-sm">
+                  <div className="flex items-start justify-between gap-2"><div><div className="font-semibold">{b.title}</div><div className="text-xs text-slate-500">{b.description}</div></div><Badge tone={b.active ? "green" : "slate"}>{b.active ? "active" : "paused"}</Badge></div>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600"><span>{b.ride_count} rides</span><span>Value {ngn(b.value_minor)}</span><span>Cap {ngn(b.cap_minor)}</span><span>{b.eligible_area || "All areas"}</span></div>
+                  <div className="mt-1 text-[11px] text-slate-500">{new Date(b.starts_at).toLocaleDateString()} – {new Date(b.ends_at).toLocaleDateString()} · {b.funding_source}</div>
+                  <div className="mt-2 flex gap-2">
+                    <Button size="sm" variant="secondary" disabled={busy !== ""} onClick={() => call("/api/admin/bonuses", "PATCH", { id: b.id, active: !b.active })}>{b.active ? "Pause" : "Activate"}</Button>
+                    <Button size="sm" variant="secondary" disabled={busy !== ""} onClick={() => (editId === b.id ? setEditId("") : startEdit(b))}><Pencil className="h-3 w-3" /> {editId === b.id ? "Close" : "Edit"}</Button>
+                  </div>
+                  {editId === b.id ? (
+                    <form
+                      className="mt-3 grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:grid-cols-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        call("/api/admin/bonuses", "PATCH", {
+                          id: b.id, title: edit.title, description: edit.description, eligibleArea: edit.eligibleArea || null,
+                          startsAt: new Date(edit.startsAt).toISOString(), endsAt: new Date(edit.endsAt).toISOString(),
+                          rideCount: Number(edit.rideCount), valueMinor: minor(edit.value), capMinor: minor(edit.cap),
+                          fundingSource: edit.fundingSource, verificationRule: edit.verificationRule,
+                        }).then((r) => { if (r) setEditId(""); });
+                      }}
+                    >
+                      <Field label="Title" className="sm:col-span-2"><Input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} required minLength={3} /></Field>
+                      <Field label="Description" className="sm:col-span-2"><Textarea value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} required minLength={5} /></Field>
+                      <Field label="Eligible area"><Input value={edit.eligibleArea} onChange={(e) => setEdit({ ...edit, eligibleArea: e.target.value })} /></Field>
+                      <Field label="Rides needed"><Input type="number" min={1} value={edit.rideCount} onChange={(e) => setEdit({ ...edit, rideCount: Number(e.target.value) })} /></Field>
+                      <Field label="Starts"><Input type="datetime-local" value={edit.startsAt} onChange={(e) => setEdit({ ...edit, startsAt: e.target.value })} required /></Field>
+                      <Field label="Ends"><Input type="datetime-local" value={edit.endsAt} onChange={(e) => setEdit({ ...edit, endsAt: e.target.value })} required /></Field>
+                      <Field label="Bonus value (₦)"><Input type="number" min={1} value={edit.value} onChange={(e) => setEdit({ ...edit, value: Number(e.target.value) })} /></Field>
+                      <Field label="Total cap (₦)"><Input type="number" min={1} value={edit.cap} onChange={(e) => setEdit({ ...edit, cap: Number(e.target.value) })} /></Field>
+                      <Field label="Funding source"><Input value={edit.fundingSource} onChange={(e) => setEdit({ ...edit, fundingSource: e.target.value })} /></Field>
+                      <Field label="Verification rule" className="sm:col-span-2"><Input value={edit.verificationRule} onChange={(e) => setEdit({ ...edit, verificationRule: e.target.value })} /></Field>
+                      <div className="flex gap-2 sm:col-span-2"><Button type="submit" size="sm" disabled={busy !== ""}>Save changes</Button><Button type="button" size="sm" variant="ghost" onClick={() => setEditId("")}>Cancel</Button></div>
+                    </form>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+            <Pager page={bonusesPg.page} pageSize={bonusesPg.pageSize} total={bonusesPg.total} onPage={bonusesPg.setPage} onPageSize={bonusesPg.setPageSize} />
+          </>
         )}
       </Card>
       <div className="grid gap-5 lg:grid-cols-2">
@@ -669,10 +898,11 @@ function BonusesTab({ d, call, busy }: TabProps) {
             {(d.claims || []).length === 0 ? <div className="p-5 text-sm text-slate-400">No claims yet.</div> : (
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2">Driver / bonus</th><th className="px-5 py-2 text-right">Value</th><th className="px-5 py-2">Status</th></tr></thead>
-                <tbody className="divide-y divide-slate-100">{(d.claims || []).map((c: Row) => <tr key={c.id}><td className="px-5 py-2 text-xs">{c.driver_name}<div className="text-slate-400">{c.title}</div></td><td className="px-5 py-2 text-right">{ngn(c.value_minor)}</td><td className="px-5 py-2"><Badge tone={statusTone(c.status)}>{c.status}</Badge></td></tr>)}</tbody>
+                <tbody className="divide-y divide-slate-100">{claimsPg.slice.map((c: Row) => <tr key={c.id}><td className="px-5 py-2 text-xs">{c.driver_name}<div className="text-slate-400">{c.title}</div></td><td className="px-5 py-2 text-right">{ngn(c.value_minor)}</td><td className="px-5 py-2"><Badge tone={statusTone(c.status)}>{c.status}</Badge></td></tr>)}</tbody>
               </table>
             )}
           </div>
+          <Pager page={claimsPg.page} pageSize={claimsPg.pageSize} total={claimsPg.total} onPage={claimsPg.setPage} onPageSize={claimsPg.setPageSize} />
         </Card>
       </div>
     </div>
@@ -685,11 +915,12 @@ function RemittancesTab({ d, call, busy, adminId }: TabProps & { adminId: string
   const first = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
   const [f, setF] = useState({ jurisdiction: "Lagos", periodStart: first, periodEnd: today, amount: 0 });
   const [refs, setRefs] = useState<Record<string, string>>({});
+  const pg = usePaged<Row>(d.remittances);
   if (!d.remittances) return <Empty title="Loading remittances…" />;
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader title="Outstanding government liabilities" subtitle="Remittances need maker-checker approval and a bank confirmation reference before they post to the ledger." />
+        <CardHeader title="Outstanding government liabilities" action={<InfoTip text="Remittances need maker-checker approval and a bank confirmation reference before they post to the ledger." />} />
         <div className="flex flex-wrap gap-3 p-5">
           {(d.liabilities || []).map((l: Row) => <div key={l.jurisdiction} className="rounded-xl border border-slate-200 px-4 py-3 text-sm"><span className="text-slate-500">{l.jurisdiction}: </span><b>{ngn(l.balance)}</b></div>)}
           {(d.liabilities || []).length === 0 ? <span className="text-sm text-slate-400">No liabilities yet.</span> : null}
@@ -706,12 +937,12 @@ function RemittancesTab({ d, call, busy, adminId }: TabProps & { adminId: string
         </form>
       </Card>
       <Card>
-        <CardHeader title="Remittance register" subtitle="Maker-checker: a different admin must approve. Only approved remittances can be marked paid." />
+        <CardHeader title="Remittance register" action={<InfoTip text="Maker-checker: a different admin must approve. Only approved remittances can be marked paid." />} />
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2.5">Period</th><th className="px-5 py-2.5">Jurisdiction</th><th className="px-5 py-2.5 text-right">Amount</th><th className="px-5 py-2.5">Status</th><th className="px-5 py-2.5">Maker / checker</th><th className="px-5 py-2.5">Bank ref / action</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {(d.remittances || []).map((r: Row) => (
+              {pg.slice.map((r: Row) => (
                 <tr key={r.id}>
                   <td className="px-5 py-2.5 text-xs">{new Date(r.period_start).toLocaleDateString()} – {new Date(r.period_end).toLocaleDateString()}</td>
                   <td className="px-5 py-2.5">{r.jurisdiction}</td>
@@ -737,6 +968,7 @@ function RemittancesTab({ d, call, busy, adminId }: TabProps & { adminId: string
           </table>
         </div>
         {(d.remittances || []).length === 0 ? <div className="p-5 text-sm text-slate-400">No remittances yet.</div> : null}
+        <Pager page={pg.page} pageSize={pg.pageSize} total={pg.total} onPage={pg.setPage} onPageSize={pg.setPageSize} />
       </Card>
     </div>
   );
@@ -744,6 +976,8 @@ function RemittancesTab({ d, call, busy, adminId }: TabProps & { adminId: string
 
 /* ---------------------------------- Ledger ---------------------------------- */
 function LedgerTab({ d }: { d: Row }) {
+  const accountsPg = usePaged<Row>(d.accounts, 50);
+  const entriesPg = usePaged<Row>(d.entries, 50);
   if (!d.accounts) return <Empty title="Loading ledger…" />;
   return (
     <div className="space-y-5">
@@ -754,12 +988,12 @@ function LedgerTab({ d }: { d: Row }) {
         <Stat label="Trial balance" value={d.trialBalance.balanced ? "Balanced" : "UNBALANCED"} tone={d.trialBalance.balanced ? "brand" : "red"} icon={<CheckCircle2 className="h-5 w-5" />} />
       </div>
       <Card>
-        <CardHeader title="Chart of accounts" subtitle="Safeguarded wallet funds, restricted programme funds, government liabilities and driver payables are segregated." />
+        <CardHeader title="Chart of accounts" action={<InfoTip text="Safeguarded wallet funds, restricted programme funds, government liabilities and driver payables are segregated." />} />
         <div className="max-h-96 overflow-auto">
           <table className="w-full text-left text-sm">
             <thead className="sticky top-0 border-b border-slate-100 bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2">Account</th><th className="px-5 py-2">Code</th><th className="px-5 py-2">Type</th><th className="px-5 py-2 text-right">Debits</th><th className="px-5 py-2 text-right">Credits</th><th className="px-5 py-2 text-right">Balance</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {d.accounts.map((a: Row) => (
+              {accountsPg.slice.map((a: Row) => (
                 <tr key={a.id}>
                   <td className="px-5 py-2">{a.name} {a.restricted ? <Badge tone="amber">restricted</Badge> : null}{a.jurisdiction ? <span className="ml-1 text-xs text-slate-400">{a.jurisdiction}</span> : null}</td>
                   <td className="px-5 py-2 font-mono text-xs">{a.code}</td>
@@ -772,14 +1006,15 @@ function LedgerTab({ d }: { d: Row }) {
             </tbody>
           </table>
         </div>
+        <Pager page={accountsPg.page} pageSize={accountsPg.pageSize} total={accountsPg.total} onPage={accountsPg.setPage} onPageSize={accountsPg.setPageSize} />
       </Card>
       <Card>
-        <CardHeader title="Recent ledger entries (latest 120)" subtitle="Entries are append-only. The database blocks updates and deletes." />
+        <CardHeader title="Recent ledger entries" action={<InfoTip text="Entries are append-only. The database blocks updates and deletes. Latest 120 postings." />} />
         <div className="max-h-[480px] overflow-auto">
           <table className="w-full text-left text-sm">
             <thead className="sticky top-0 border-b border-slate-100 bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2">When</th><th className="px-5 py-2">Account</th><th className="px-5 py-2">Direction</th><th className="px-5 py-2 text-right">Amount</th><th className="px-5 py-2">Memo / key</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {d.entries.map((e: Row) => (
+              {entriesPg.slice.map((e: Row) => (
                 <tr key={e.id}>
                   <td className="whitespace-nowrap px-5 py-2 text-xs">{new Date(e.created_at).toLocaleString()}</td>
                   <td className="px-5 py-2 text-xs"><span className="font-mono">{e.account_code}</span><div className="text-slate-400">{e.account_name}</div></td>
@@ -791,6 +1026,7 @@ function LedgerTab({ d }: { d: Row }) {
             </tbody>
           </table>
         </div>
+        <Pager page={entriesPg.page} pageSize={entriesPg.pageSize} total={entriesPg.total} onPage={entriesPg.setPage} onPageSize={entriesPg.setPageSize} />
       </Card>
     </div>
   );
@@ -798,17 +1034,52 @@ function LedgerTab({ d }: { d: Row }) {
 
 /* ---------------------------------- Geofences ---------------------------------- */
 function GeofencesTab({ d, call, busy }: TabProps) {
-  const [f, setF] = useState({ name: "", class: "service_area", jurisdiction: "Lagos", polygon: "[[3.30,6.60],[3.45,6.60],[3.45,6.50],[3.30,6.50]]", rules: "{}" });
+  const blank = { id: "", name: "", class: "service_area", jurisdiction: "Lagos", rules: "{}", active: true };
+  const [f, setF] = useState(blank);
+  const [points, setPoints] = useState<[number, number][]>([]);
+  const [drawing, setDrawing] = useState(true);
+  const [fitKey, setFitKey] = useState(0);
+  const [geoError, setGeoError] = useState("");
+  const pg = usePaged<Row>(d.geofences);
   if (!d.geofences) return <Empty title="Loading geofences…" />;
+
+  function parsePolygon(raw: unknown): [number, number][] {
+    if (!Array.isArray(raw)) return [];
+    return (raw as unknown[])
+      .filter((p): p is [number, number] => Array.isArray(p) && p.length >= 2)
+      .map((p) => [Number(p[0]), Number(p[1])] as [number, number])
+      .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  }
+
+  function startEdit(g: Row) {
+    const pts = parsePolygon(g.polygon);
+    setF({ id: g.id, name: g.name || "", class: g.class || "service_area", jurisdiction: g.jurisdiction || "Lagos", rules: JSON.stringify(g.rules || {}, null, 0), active: !!g.active });
+    setPoints(pts);
+    setDrawing(true);
+    setGeoError("");
+    setFitKey(Date.now());
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setGeoError("");
+    let rules: unknown;
+    try { rules = JSON.parse(f.rules || "{}"); } catch { setGeoError("Rules must be valid JSON"); return; }
+    if (points.length < 3) { setGeoError("Add at least 3 points on the map to close the area."); return; }
+    const r = await call("/api/admin/geofences", "POST", { ...(f.id ? { id: f.id } : {}), name: f.name, class: f.class, jurisdiction: f.jurisdiction, polygon: points, rules });
+    if (r) { setF(blank); setPoints([]); setDrawing(true); }
+  }
+
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader title="Geofences" subtitle="Every boundary change increments the version. Hysteresis avoids GPS-border flapping." />
-        <div className="max-h-[420px] overflow-auto">
+        <CardHeader title="Geofences" subtitle="Every boundary change increments the version." action={<InfoTip text="Hysteresis avoids GPS-border flapping." />} />
+        <div className="overflow-auto">
           <table className="w-full text-left text-sm">
-            <thead className="sticky top-0 border-b border-slate-100 bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2.5">Name</th><th className="px-5 py-2.5">Class</th><th className="px-5 py-2.5">Jurisdiction</th><th className="px-5 py-2.5">Ver</th><th className="px-5 py-2.5">Points</th><th className="px-5 py-2.5">Status</th><th className="px-5 py-2.5" /></tr></thead>
+            <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2.5">Name</th><th className="px-5 py-2.5">Class</th><th className="px-5 py-2.5">Jurisdiction</th><th className="px-5 py-2.5">Ver</th><th className="px-5 py-2.5">Points</th><th className="px-5 py-2.5">Status</th><th className="px-5 py-2.5" /></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {d.geofences.map((g: Row) => (
+              {pg.slice.map((g: Row) => (
                 <tr key={g.id}>
                   <td className="px-5 py-2.5 font-medium">{g.name}<div className="max-w-xs truncate font-mono text-[10px] text-slate-400">{JSON.stringify(g.rules)}</div></td>
                   <td className="px-5 py-2.5"><Badge tone={g.class === "restricted" || g.class === "safety_sensitive" ? "red" : g.class === "state" ? "purple" : "brand"}>{g.class.replace(/_/g, " ")}</Badge></td>
@@ -816,40 +1087,64 @@ function GeofencesTab({ d, call, busy }: TabProps) {
                   <td className="px-5 py-2.5 text-xs">v{g.version}</td>
                   <td className="px-5 py-2.5 text-xs">{Array.isArray(g.polygon) ? g.polygon.length : 0}</td>
                   <td className="px-5 py-2.5"><Badge tone={g.active ? "green" : "slate"}>{g.active ? "active" : "inactive"}</Badge></td>
-                  <td className="px-5 py-2.5 text-right"><Button size="sm" variant="ghost" disabled={busy !== ""} onClick={() => call("/api/admin/geofences", "PATCH", { id: g.id, active: !g.active })}>{g.active ? "Deactivate" : "Activate"}</Button></td>
+                  <td className="px-5 py-2.5 text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button size="sm" variant="secondary" disabled={busy !== ""} onClick={() => startEdit(g)}><Pencil className="h-3 w-3" /> Edit</Button>
+                      <Button size="sm" variant="ghost" disabled={busy !== ""} onClick={() => call("/api/admin/geofences", "PATCH", { id: g.id, active: !g.active })}>{g.active ? "Deactivate" : "Activate"}</Button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <Pager page={pg.page} pageSize={pg.pageSize} total={pg.total} onPage={pg.setPage} onPageSize={pg.setPageSize} />
       </Card>
       <Card>
-        <CardHeader title="Create or update a geofence" subtitle="Polygon is an array of [longitude, latitude] pairs. Rules is a JSON object (e.g. {&quot;forbiddenModes&quot;:[&quot;Share&quot;]})." />
-        <form
-          className="grid gap-4 p-5 sm:grid-cols-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            let polygon: unknown; let rules: unknown;
-            try { polygon = JSON.parse(f.polygon); rules = JSON.parse(f.rules); } catch { call("", "", undefined); setErrorLocal("Polygon and rules must be valid JSON"); return; }
-            call("/api/admin/geofences", "POST", { name: f.name, class: f.class, jurisdiction: f.jurisdiction, polygon, rules }).then((r) => { if (r) setF({ ...f, name: "" }); });
-          }}
-        >
-          <Field label="Name" className="sm:col-span-2"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Lekki Phase 1 service area" required minLength={3} /></Field>
-          <Field label="Class">
-            <Select value={f.class} onChange={(e) => setF({ ...f, class: e.target.value })}>
-              {["state", "service_area", "pickup_zone", "dropoff_zone", "restricted", "safety_sensitive", "incentive", "availability"].map((c) => <option key={c} value={c}>{c.replace(/_/g, " ")}</option>)}
-            </Select>
-          </Field>
-          <Field label="Jurisdiction"><Input value={f.jurisdiction} onChange={(e) => setF({ ...f, jurisdiction: e.target.value })} /></Field>
-          <Field label="Polygon JSON ([lng, lat] pairs)" className="sm:col-span-2"><Textarea value={f.polygon} onChange={(e) => setF({ ...f, polygon: e.target.value })} className="font-mono text-xs" required /></Field>
-          <Field label="Rules JSON" className="sm:col-span-2"><Textarea value={f.rules} onChange={(e) => setF({ ...f, rules: e.target.value })} className="font-mono text-xs" /></Field>
-          <div className="sm:col-span-4"><Button type="submit" disabled={busy !== ""}>Save geofence</Button></div>
+        <CardHeader title={f.id ? "Edit geofence on the map" : "Create a geofence on the map"} action={<InfoTip text="Click the map to add boundary points. Drag a numbered point to move it. Rules is a JSON object, e.g. {&quot;forbiddenModes&quot;:[&quot;Share&quot;]}." />} />
+        <form className="space-y-4 p-5" onSubmit={save}>
+          {geoError ? <Alert tone="error">{geoError}</Alert> : null}
+          {f.id ? <Alert tone="info">Editing an existing geofence. Saving increments its version and replaces its boundary.</Alert> : null}
+          <div className="grid gap-4 sm:grid-cols-4">
+            <Field label="Name" className="sm:col-span-2"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Lekki Phase 1 service area" required minLength={3} /></Field>
+            <Field label="Class">
+              <Select value={f.class} onChange={(e) => setF({ ...f, class: e.target.value })}>
+                {["state", "service_area", "pickup_zone", "dropoff_zone", "restricted", "safety_sensitive", "incentive", "availability"].map((c) => <option key={c} value={c}>{c.replace(/_/g, " ")}</option>)}
+              </Select>
+            </Field>
+            <Field label="Jurisdiction"><Input value={f.jurisdiction} onChange={(e) => setF({ ...f, jurisdiction: e.target.value })} /></Field>
+            <Field label="Rules JSON" className="sm:col-span-4"><Textarea value={f.rules} onChange={(e) => setF({ ...f, rules: e.target.value })} className="min-h-[60px] font-mono text-xs" /></Field>
+          </div>
+          <div>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-medium text-slate-700">Boundary points <span className="text-xs font-normal text-slate-500">({points.length} point{points.length === 1 ? "" : "s"})</span></div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant={drawing ? "primary" : "secondary"} onClick={() => setDrawing((v) => !v)}>{drawing ? "Drawing: on" : "Drawing: off"}</Button>
+                <Button type="button" size="sm" variant="secondary" disabled={points.length === 0} onClick={() => setPoints((p) => p.slice(0, -1))}>Undo point</Button>
+                <Button type="button" size="sm" variant="secondary" disabled={points.length === 0} onClick={() => setPoints([])}>Clear</Button>
+                <Button type="button" size="sm" variant="secondary" disabled={points.length === 0} onClick={() => setFitKey(Date.now())}>Fit shape</Button>
+              </div>
+            </div>
+            <GeofenceMap
+              points={points}
+              drawing={drawing}
+              fitKey={fitKey}
+              onAdd={(lng, lat) => setPoints((p) => [...p, [lng, lat]])}
+              onMove={(index, lng, lat) => setPoints((p) => p.map((pt, i) => (i === index ? [lng, lat] as [number, number] : pt)))}
+            />
+            <p className="mt-2 text-xs text-slate-500">
+              {drawing ? "Click the map to add points in order around the area." : "Drawing is off. Turn it on to add points."} Points are saved as [longitude, latitude].
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" disabled={busy !== "" || points.length < 3}>{busy !== "" ? <Spinner /> : null} {f.id ? "Save changes" : "Create geofence"}</Button>
+            {f.id ? <Button type="button" variant="ghost" onClick={() => { setF(blank); setPoints([]); setGeoError(""); }}>Cancel edit</Button> : null}
+          </div>
         </form>
       </Card>
     </div>
   );
 }
-function setErrorLocal(msg: string) { window.alert(msg); }
 
 /* ---------------------------------- Policy packs ---------------------------------- */
 function PolicyTab({ d, call, busy }: TabProps) {
@@ -858,7 +1153,7 @@ function PolicyTab({ d, call, busy }: TabProps) {
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader title="State policy packs" subtitle="Versioned, effective-dated rules per state so expansion needs configuration, not a rebuild." />
+        <CardHeader title="State policy packs" action={<InfoTip text="Versioned, effective-dated rules per state so expansion needs configuration, not a rebuild." />} />
         <div className="space-y-2 p-5">
           {(d.packs || []).length === 0 ? <div className="text-sm text-slate-400">No packs yet.</div> : null}
           {(d.packs || []).map((p: Row) => (
@@ -882,7 +1177,12 @@ function PolicyTab({ d, call, busy }: TabProps) {
             call("/api/admin/policy-packs", "POST", { state: f.state, evOnly: f.evOnly, licenceRequirements: licence, permittedGeofenceNames: f.geofences.split(",").map((x) => x.trim()).filter(Boolean), notes: f.notes });
           }}
         >
-          <Field label="State"><Input value={f.state} onChange={(e) => setF({ ...f, state: e.target.value })} required /></Field>
+          <Field label="State">
+            <Select value={f.state} onChange={(e) => setF({ ...f, state: e.target.value })} required>
+              {!NIGERIAN_STATES.includes(f.state) ? <option value={f.state}>{f.state}</option> : null}
+              {NIGERIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </Select>
+          </Field>
           <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" checked={f.evOnly} onChange={(e) => setF({ ...f, evOnly: e.target.checked })} className="h-4 w-4 rounded border-slate-300" /> EV-only operations</label>
           <Field label="Permitted geofence names (comma separated)" className="sm:col-span-2"><Input value={f.geofences} onChange={(e) => setF({ ...f, geofences: e.target.value })} /></Field>
           <Field label="Licence requirements JSON" className="sm:col-span-2"><Textarea value={f.licence} onChange={(e) => setF({ ...f, licence: e.target.value })} className="font-mono text-xs" placeholder='{"driver":"valid licence + guarantor"}' /></Field>
@@ -904,7 +1204,7 @@ function BrandingTab({ d, call, busy }: TabProps) {
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <Card>
-        <CardHeader title="Branding" subtitle="Rebrand without code changes. Colours use RGB triplets, e.g. 15 118 110 for teal." />
+        <CardHeader title="Branding" action={<InfoTip text="Rebrand without code changes. Colours use RGB triplets, e.g. 15 118 110 for teal." />} />
         <form className="grid gap-4 p-5 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); call("/api/admin/branding", "PUT", { name: cur.name, tagline: cur.tagline, legalEntity: cur.legalEntity, primary: cur.primary, primaryFg: cur.primaryFg, secondary: cur.secondary, soft: cur.soft, logoUrl: cur.logoUrl || "" }); }}>
           <Field label="Brand name"><Input value={cur.name} onChange={(e) => set("name", e.target.value)} required /></Field>
           <Field label="Legal entity"><Input value={cur.legalEntity} onChange={(e) => set("legalEntity", e.target.value)} required /></Field>
@@ -991,15 +1291,16 @@ function IntegrationsTab({ d }: { d: Row }) {
 
 /* ---------------------------------- Audit ---------------------------------- */
 function AuditTab({ d }: { d: Row }) {
+  const pg = usePaged<Row>(d.events, 50);
   if (!d.events) return <Empty title="Loading audit trail…" />;
   return (
     <Card>
-      <CardHeader title="Audit trail" subtitle="Append-only record of privileged actions. Latest 120 events." />
+      <CardHeader title="Audit trail" subtitle="Append-only record of privileged actions." action={<InfoTip text="Latest 120 events." />} />
       <div className="max-h-[620px] overflow-auto">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 border-b border-slate-100 bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2">When</th><th className="px-5 py-2">Actor</th><th className="px-5 py-2">Action</th><th className="px-5 py-2">Entity</th><th className="px-5 py-2">Details</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
-            {(d.events || []).map((e: Row) => (
+            {pg.slice.map((e: Row) => (
               <tr key={e.id}>
                 <td className="whitespace-nowrap px-5 py-2 text-xs">{new Date(e.created_at).toLocaleString()}</td>
                 <td className="px-5 py-2 text-xs">{e.actor_username || "system"}</td>
@@ -1011,6 +1312,7 @@ function AuditTab({ d }: { d: Row }) {
           </tbody>
         </table>
       </div>
+      <Pager page={pg.page} pageSize={pg.pageSize} total={pg.total} onPage={pg.setPage} onPageSize={pg.setPageSize} />
     </Card>
   );
 }

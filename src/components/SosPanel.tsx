@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, Radio, Siren, Square, X } from "lucide-react";
+import { Radio, Siren, Square, X } from "lucide-react";
 import { Alert, Button, Spinner } from "./ui";
 
 type Incident = {
@@ -216,7 +216,7 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
             {livekit?.room ? <div className="mt-0.5 text-red-700">Viewer room: {livekit.room}</div> : null}
           </div>
         </div>
-        <p className="mt-2 text-[11px] text-red-700">Keep this screen open. You can also call local emergency services directly. The safety desk sees your latest location quality and can join the live room.</p>
+        <p className="mt-2 text-[11px] text-red-700">Keep this screen open. You can also call local emergency services directly.</p>
       </div>
     );
   }
@@ -227,19 +227,18 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
       {message ? <Alert tone="success" className="mb-2">{message}</Alert> : null}
       {!confirming ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-slate-500"><Radio className="h-4 w-4 text-red-500" /> In danger? Smart SOS shares live location and audio with the staffed safety desk.</div>
+          <div className="flex items-center gap-2 text-xs text-slate-500"><Radio className="h-4 w-4 text-red-500" /> In danger? Start Smart SOS.</div>
           <Button variant="danger" size="sm" onClick={() => setConfirming(true)}><Siren className="h-4 w-4" /> SOS</Button>
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="text-sm font-semibold text-red-700">Start SOS now? Live location and audio will be shared with the safety desk.</div>
+          <div className="text-sm font-semibold text-red-700">Start SOS now? The safety desk will see your live location and audio.</div>
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={() => setConfirming(false)}><X className="h-3.5 w-3.5" /> Cancel</Button>
             <Button variant="danger" size="sm" onClick={start} disabled={busy}>{busy ? <Spinner /> : <Siren className="h-3.5 w-3.5" />} Start SOS</Button>
           </div>
         </div>
       )}
-      <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-400"><Mic className="h-3 w-3" /> Audio is forwarded to Smart SOS only and is not stored by WeMove.</div>
     </div>
   );
 }

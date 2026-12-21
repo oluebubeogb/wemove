@@ -130,3 +130,15 @@ export function Spinner({ className }: { className?: string }) {
     <span className={cn("inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent", className)} aria-hidden />
   );
 }
+
+/** Small info icon that shows a short explanation on hover or focus. */
+export function InfoTip({ text, className }: { text: string; className?: string }) {
+  return (
+    <span className={cn("group relative inline-flex align-middle", className)} tabIndex={0} aria-label={text}>
+      <span className="flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-slate-300 text-[10px] font-bold leading-none text-slate-500 hover:border-brand hover:text-brand">i</span>
+      <span className="pointer-events-none absolute left-1/2 top-full z-50 mt-1.5 hidden w-60 -translate-x-1/2 rounded-lg bg-slate-900 px-2.5 py-2 text-left text-[11px] font-normal normal-case leading-snug tracking-normal text-white shadow-lg group-hover:block group-focus:block">
+        {text}
+      </span>
+    </span>
+  );
+}

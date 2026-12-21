@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Plus, UserPlus, Users, Wallet, X } from "lucide-react";
-import { Alert, Badge, Button, Card, CardHeader, Field, Input, Select, Spinner, Stat, statusTone } from "./ui";
+import { Alert, Badge, Button, Card, CardHeader, Field, InfoTip, Input, Select, Spinner, Stat, statusTone } from "./ui";
 import { formatNaira } from "@/lib/money";
 
 type Group = { id: string; name: string; type: string; owner_id: string; budget_minor: number; balance_minor: number; active: boolean; my_role: string; member_count: number; invited_count: number };
@@ -55,7 +55,7 @@ export default function GroupClient({ groups, invitations, members, userId, isAd
 
       {invitations.length > 0 ? (
         <Card>
-          <CardHeader title="Waiting for your consent" subtitle="Private circle invitations need your acceptance before you join." />
+          <CardHeader title="Waiting for your consent" />
           <div className="space-y-2 p-5">
             {invitations.map((i) => (
               <div key={i.group_id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5 text-sm">
@@ -75,7 +75,7 @@ export default function GroupClient({ groups, invitations, members, userId, isAd
 
       {showCreate ? (
         <Card>
-          <CardHeader title="Create a group" subtitle="Private circles need mutual consent. Employer and community groups can have a funded commute budget." />
+          <CardHeader title="Create a group" action={<InfoTip text="Private circles need mutual consent. Employer and community groups can have a funded commute budget." />} />
           <form
             className="grid gap-4 p-5 sm:grid-cols-3"
             onSubmit={async (e) => {
@@ -99,8 +99,8 @@ export default function GroupClient({ groups, invitations, members, userId, isAd
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Stat label="My groups" value={groups.length} icon={<Users className="h-5 w-5" />} tone="brand" />
-        <Stat label="Funded commute budgets" value={formatNaira(groups.reduce((s, g) => s + (g.type === "private_circle" ? 0 : g.balance_minor), 0))} hint="Spendable employer / community balance" tone="amber" icon={<Wallet className="h-5 w-5" />} />
-        <Stat label="Pending invitations" value={invitations.length} hint="Mutual consent required" />
+        <Stat label="Funded commute budgets" value={formatNaira(groups.reduce((s, g) => s + (g.type === "private_circle" ? 0 : g.balance_minor), 0))} tone="amber" icon={<Wallet className="h-5 w-5" />} />
+        <Stat label="Pending invitations" value={invitations.length} />
       </div>
 
       {groups.length === 0 ? <Card className="p-8 text-center text-sm text-slate-500">You are not in any group yet. Create one or accept an invitation.</Card> : null}

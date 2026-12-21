@@ -5,17 +5,27 @@ import { many, one, query } from "@/lib/db";
 
 export const GET = api(async (req) => {
   await requireRole("admin");
-  const q = (new URL(req.url).searchParams.get("q") || "").trim().toLowerCase();
+  const sp = new URL(req.url).searchParams;
+  const q = (sp.get("q") || "").trim().toLowerCase();
+  const rawPage = parseInt(sp.get("page") || "1", 10);
+  const rawSize = parseInt(sp.get("pageSize") || "25", 10);
+  const pageSize = Math.min(100, Math.max(1, Number.isFinite(rawSize) ? rawSize : 25));
+  const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
+  const where = `WHERE ($1 = '' OR lower(u.username) LIKE '%' || $1 || '%' OR lower(u.full_name) LIKE '%' || $1 || '%' OR lower(COALESCE(u.email,'')) LIKE '%' || $1 || '%')`;
   const users = await many(
     `SELECT u.id, u.username, u.full_name, u.email, u.phone, u.roles, u.is_active, u.phone_verified, u.women_connect, u.created_at,
             dp.status AS driver_status
      FROM users u LEFT JOIN driver_profiles dp ON dp.user_id = u.id
-     WHERE ($1 = '' OR lower(u.username) LIKE '%' || $1 || '%' OR lower(u.full_name) LIKE '%' || $1 || '%' OR lower(COALESCE(u.email,'')) LIKE '%' || $1 || '%')
-     ORDER BY u.created_at DESC LIMIT 200`,
+     ${where}
+     ORDER BY u.created_at DESC LIMIT $2 OFFSET $3`,
+    [q, pageSize, (page - 1) * pageSize]
+  );
+  const totalRows = await many<{ n: string }>(
+    `SELECT COUNT(*) AS n FROM users u ${where}`,
     [q]
   );
   const customRoles = await many<{ name: string }>("SELECT name FROM custom_roles");
-  return { users, customRoles: customRoles.map((r) => r.name) };
+  return { users, total: Number(totalRows[0]?.n || 0), page, pageSize, customRoles: customRoles.map((r) => r.name) };
 });
 
 const schema = z.object({
