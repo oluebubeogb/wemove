@@ -1,6 +1,6 @@
 /* WeMove service worker: app-shell caching with network-first pages. */
 const CACHE = "wemove-v1";
-const PRECACHE = ["/", "/login", "/signup", "/icon.svg", "/manifest.webmanifest", "/offline"];
+const PRECACHE = ["/", "/login", "/signup", "/logo.png", "/manifest.webmanifest", "/offline"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

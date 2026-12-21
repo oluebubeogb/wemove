@@ -23,7 +23,14 @@ export default async function AppHome() {
     getBalanceByCode({ query }, `wallet:${user.id}`),
     one<{ balance_minor: string }>("SELECT balance_minor FROM carbon_balances WHERE user_id = $1", [user.id]),
     listCorridors(),
-    many<ProgrammeRow>("SELECT * FROM programmes WHERE active = TRUE AND type = 'passenger_subsidy' AND jurisdiction = $1 ORDER BY name", [PILOT_STATE]),
+    many<ProgrammeRow>(
+      `SELECT * FROM programmes
+       WHERE active = TRUE AND type = 'passenger_subsidy' AND jurisdiction = $1
+         AND starts_at <= NOW() AND (ends_at IS NULL OR ends_at >= NOW())
+         AND budget_minor - reserved_minor - spent_minor > 0
+       ORDER BY name`,
+      [PILOT_STATE]
+    ),
     many<{ id: string; name: string; balance_minor: string }>(
       `SELECT g.id, g.name, g.balance_minor FROM groups g JOIN group_members gm ON gm.group_id = g.id
        WHERE gm.user_id = $1 AND gm.status = 'active' AND g.type <> 'private_circle' AND g.active = TRUE`,
@@ -72,7 +79,6 @@ export default async function AppHome() {
           name: p.name,
           sponsor: p.sponsor,
           perRideMinor: Number((p.rules as { per_ride_minor?: number }).per_ride_minor ?? 50000),
-          availableMinor: Math.max(0, Number(p.budget_minor) - Number(p.reserved_minor) - Number(p.spent_minor)),
         }))}
         groups={groupsFiltered.map((g) => ({ id: g.id, name: g.name, balanceMinor: Number(g.balance_minor) }))}
         walletMinor={wallet.balanceMinor}

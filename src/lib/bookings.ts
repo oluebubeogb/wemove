@@ -217,7 +217,7 @@ export async function previewQuote(user: AuthUser, input: BookingInput) {
   validateBookingInput(input);
   if (input.womenConnect && user.gender !== "female") throw badRequest("Women Connect is only available for female users.");
   const ctx = await buildFareContext({ query }, user.id, input);
-  let programme: { id: string; name: string; sponsor: string; potentialMinor: number; availableMinor: number } | null = null;
+  let programme: { id: string; name: string; sponsor: string; potentialMinor: number } | null = null;
   let benefitMinor = 0;
   if (input.benefitProgrammeId) {
     const pRes = await query<ProgrammeRow>("SELECT * FROM programmes WHERE id = $1", [input.benefitProgrammeId]);
@@ -230,7 +230,6 @@ export async function previewQuote(user: AuthUser, input: BookingInput) {
         name: p.name,
         sponsor: p.sponsor,
         potentialMinor: benefitMinor,
-        availableMinor: Math.max(0, Number(p.budget_minor) - Number(p.reserved_minor) - Number(p.spent_minor)),
       };
     }
   }

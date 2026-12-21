@@ -29,7 +29,8 @@ export default async function LandingPage() {
       <header className="sticky top-0 z-30 border-b border-slate-100 bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-lg font-black text-brand-fg">W</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={branding.logoUrl || "/logo.png"} alt={branding.name} className="h-10 w-auto object-contain" />
             <span className="text-lg font-bold tracking-tight text-slate-900">{branding.name}</span>
           </Link>
           <nav className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex">

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowRight, Loader2, UserPlus } from "lucide-react";
 import { Alert, Button, Field, Input, Select } from "@/components/ui";
+import PasswordInput from "@/components/PasswordInput";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -44,7 +45,8 @@ export default function SignupPage() {
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="w-full max-w-lg">
         <Link href="/" className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-lg font-black text-brand-fg">W</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="WeMove" className="h-11 w-auto object-contain" />
           <span className="text-lg font-bold tracking-tight">WeMove</span>
         </Link>
         <h1 className="mt-8 flex items-center gap-2 text-2xl font-bold tracking-tight">
@@ -61,7 +63,7 @@ export default function SignupPage() {
             <Field label="Phone"><Input value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+2348030000000" /></Field>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Password" hint="At least 8 characters"><Input type="password" value={form.password} onChange={(e) => set("password", e.target.value)} required minLength={8} /></Field>
+            <Field label="Password" hint="At least 8 characters"><PasswordInput value={form.password} onChange={(e) => set("password", e.target.value)} required minLength={8} /></Field>
             <Field label="I mainly want to">
               <Select value={form.intent} onChange={(e) => set("intent", e.target.value)}>
                 <option value="passenger">Book rides (Passenger)</option>

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ArrowRight, Loader2, LogIn } from "lucide-react";
 import { Alert, Button, Field, Input } from "@/components/ui";
+import PasswordInput from "@/components/PasswordInput";
 
 const ERRORS: Record<string, string> = {
   google_not_configured: "Google sign-in is not available right now. Use your username and password.",
@@ -45,7 +46,8 @@ function LoginForm() {
       <div className="flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-md">
           <Link href="/" className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-lg font-black text-brand-fg">W</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="WeMove" className="h-11 w-auto object-contain" />
             <span className="text-lg font-bold tracking-tight">WeMove</span>
           </Link>
           <h1 className="mt-8 flex items-center gap-2 text-2xl font-bold tracking-tight">
@@ -57,7 +59,7 @@ function LoginForm() {
               <Input value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" placeholder="Your username" required />
             </Field>
             <Field label="Password">
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" placeholder="••••••••" required />
+              <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" placeholder="••••••••" required />
             </Field>
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Sign in <ArrowRight className="h-4 w-4" />
@@ -72,10 +74,14 @@ function LoginForm() {
           </p>
         </div>
       </div>
-      <div className="hidden flex-col justify-between bg-brand p-10 text-brand-fg lg:flex">
+      <div className="hidden flex-col bg-brand p-10 text-brand-fg lg:flex">
         <div>
           <h2 className="mt-6 text-4xl font-extrabold leading-tight">Safer journeys.<br />Shared value.</h2>
           <p className="mt-4 max-w-md text-brand-fg/85">Book a ride, share the road and travel safe with verified drivers.</p>
+        </div>
+        <div className="flex flex-1 items-center justify-center py-10">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-white.png" alt="WeMove electric bus" className="w-full max-w-2xl object-contain drop-shadow-2xl" />
         </div>
       </div>
     </div>

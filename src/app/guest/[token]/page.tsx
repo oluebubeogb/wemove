@@ -85,7 +85,8 @@ export default function GuestPage() {
   return (
     <main className="mx-auto min-h-screen max-w-2xl px-4 py-8">
       <div className="mb-5 flex items-center gap-2.5">
-        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-lg font-black text-brand-fg">W</span>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logo.png" alt="WeMove" className="h-10 w-auto object-contain" />
         <div>
           <div className="font-bold tracking-tight">WeMove Guest</div>
           <div className="text-xs text-slate-500">A ride booked and paid for you. Safer journeys. Shared value.</div>

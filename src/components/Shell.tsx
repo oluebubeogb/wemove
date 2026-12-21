@@ -67,12 +67,8 @@ export default function Shell({ user, branding, children }: { user: AuthUser; br
       <aside className={cn("fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform lg:static lg:translate-x-0", open ? "translate-x-0" : "-translate-x-full")}>
         <div className="flex h-16 items-center justify-between border-b border-slate-100 px-5">
           <Link href="/" className="flex items-center gap-2.5">
-            {branding.logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={branding.logoUrl} alt={branding.name} className="h-8 w-8 rounded-lg object-cover" />
-            ) : (
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-base font-black text-brand-fg">{branding.name.slice(0, 1).toUpperCase()}</span>
-            )}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={branding.logoUrl || "/logo.png"} alt={branding.name} className="h-9 w-auto max-w-[140px] object-contain" />
             <span className="font-bold tracking-tight">{branding.name}</span>
           </Link>
           <button className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu"><X className="h-4 w-4" /></button>

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { api, badRequest, readJson } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
-import { one, query, withTransaction } from "@/lib/db";
+import { query, withTransaction } from "@/lib/db";
 import { randomUUID } from "node:crypto";
 
 const schema = z.object({
@@ -44,13 +44,8 @@ export const POST = api(async (req) => {
        VALUES ($1,$2,$3,$4,'reserved',$5) RETURNING *`,
       [prog.id, user.id, input.bookingId ?? null, amount, idem]
     );
-    return { reservation: ins.rows[0], duplicate: false, programme: prog };
+    return { reservation: ins.rows[0], duplicate: false };
   });
-  const reserved = await one<{ reserved_minor: string; spent_minor: string; budget_minor: string }>("SELECT reserved_minor, spent_minor, budget_minor FROM programmes WHERE id = $1", [input.programmeId]);
   await query("SELECT 1");
-  return {
-    reservation: result.reservation,
-    duplicate: result.duplicate,
-    budget: reserved ? { budgetMinor: Number(reserved.budget_minor), reservedMinor: Number(reserved.reserved_minor), spentMinor: Number(reserved.spent_minor), availableMinor: Number(reserved.budget_minor) - Number(reserved.reserved_minor) - Number(reserved.spent_minor) } : null,
-  };
+  return { reservation: result.reservation, duplicate: result.duplicate };
 });

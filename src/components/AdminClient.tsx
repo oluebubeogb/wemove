@@ -929,7 +929,8 @@ function BrandingTab({ d, call, busy }: TabProps) {
         <div className="space-y-3 p-5">
           <div className="rounded-xl border border-slate-200 p-4">
             <div className="flex items-center gap-2.5">
-              {cur.logoUrl ? <img src={cur.logoUrl} alt="" className="h-9 w-9 rounded-lg object-cover" /> : <span className="flex h-9 w-9 items-center justify-center rounded-lg font-black" style={{ background: `rgb(${cur.primary})`, color: `rgb(${cur.primaryFg})` }}>{String(cur.name).slice(0, 1).toUpperCase()}</span>}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={cur.logoUrl || "/logo.png"} alt="" className="h-9 w-auto max-w-[140px] object-contain" />
               <div><div className="font-bold">{cur.name}</div><div className="text-xs text-slate-500">{cur.tagline}</div></div>
             </div>
             <div className="mt-4 flex flex-wrap gap-2">

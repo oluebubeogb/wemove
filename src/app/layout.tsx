@@ -11,7 +11,7 @@ export async function generateMetadata(): Promise<Metadata> {
     applicationName: b.name,
     manifest: "/manifest.webmanifest",
     appleWebApp: { capable: true, title: b.name, statusBarStyle: "default" },
-    icons: { icon: "/icon.svg", apple: "/icons/icon-192.png" },
+    icons: { icon: "/icons/icon-192.png", apple: "/icons/icon-192.png" },
   };
 }
 

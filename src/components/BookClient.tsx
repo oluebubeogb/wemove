@@ -26,12 +26,12 @@ type Quote = {
   carbonEligibleMinor: number;
   carbonAppliedMinor: number;
   benefitMinor: number;
-  programme: { id: string; name: string; sponsor: string; potentialMinor: number; availableMinor: number } | null;
+  programme: { id: string; name: string; sponsor: string; potentialMinor: number } | null;
 };
 
 type Props = {
   corridors: Array<{ code: string; name: string }>;
-  programmes: Array<{ id: string; name: string; sponsor: string; perRideMinor: number; availableMinor: number }>;
+  programmes: Array<{ id: string; name: string; sponsor: string; perRideMinor: number }>;
   groups: Array<{ id: string; name: string; balanceMinor: number }>;
   walletMinor: number;
   carbonMinor: number;
@@ -293,7 +293,7 @@ export default function BookClient(props: Props) {
                   <div className="mb-1 text-xs font-medium text-slate-600">Government / sponsor programme benefit</div>
                   <Select value={programmeId} onChange={(e) => setProgrammeId(e.target.value)} className="h-9 text-sm">
                     <option value="">No programme benefit</option>
-                    {props.programmes.map((p) => <option key={p.id} value={p.id}>{p.name} — up to {formatNaira(p.perRideMinor)}/ride ({formatNaira(p.availableMinor)} left)</option>)}
+                    {props.programmes.map((p) => <option key={p.id} value={p.id}>{p.name} — up to {formatNaira(p.perRideMinor)}/ride</option>)}
                   </Select>
                 </div>
               ) : null}
