@@ -110,6 +110,78 @@ export async function startWalletTopup(input: {
   return { reference, provider, status: "pending", authorizationUrl: body.data?.link || null };
 }
 
+export type PaymentVerification = {
+  paid: boolean;
+  status: string;
+  amountMinor: number;
+  userId?: string;
+};
+
+/** Ask Paystack (or a Paystack-compatible sandbox such as Bannk) for the status of a payment reference. */
+export async function verifyPaystackPayment(reference: string): Promise<PaymentVerification> {
+  const cfg = paymentsConfig();
+  if (!cfg.paystackSecret) throw new Error("Paystack key is not set");
+  const res = await fetch(`${cfg.paystackBase}/transaction/verify/${encodeURIComponent(reference)}`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${cfg.paystackSecret}` },
+  });
+  const body = (await res.json()) as {
+    status?: boolean;
+    message?: string;
+    data?: { status?: string; amount?: number; metadata?: Record<string, unknown> | string };
+  };
+  if (!res.ok || !body.status || !body.data) throw new Error(body.message || "Could not verify the payment");
+  const data = body.data;
+  let meta: Record<string, unknown> = {};
+  if (typeof data.metadata === "string") {
+    try { meta = JSON.parse(data.metadata) as Record<string, unknown>; } catch { meta = {}; }
+  } else if (data.metadata && typeof data.metadata === "object") {
+    meta = data.metadata;
+  }
+  const status = String(data.status || "");
+  return {
+    paid: status === "success",
+    status,
+    amountMinor: Math.round(Number(data.amount || 0)),
+    userId: meta.userId ? String(meta.userId) : meta.user_id ? String(meta.user_id) : undefined,
+  };
+}
+
+export type MonnifyVerification = PaymentVerification;
+
+/** Ask Monnify for the status of a payment reference. Used to credit a top-up when the webhook does not arrive. */
+export async function verifyMonnifyPayment(reference: string): Promise<MonnifyVerification> {
+  const cfg = paymentsConfig();
+  if (!cfg.monnifyApiKey || !cfg.monnifySecretKey) throw new Error("Monnify keys are not set");
+  const credentials = Buffer.from(`${cfg.monnifyApiKey}:${cfg.monnifySecretKey}`).toString("base64");
+  const loginRes = await fetch(`${cfg.monnifyBase}/api/v1/auth/login`, {
+    method: "POST",
+    headers: { Authorization: `Basic ${credentials}`, "Content-Type": "application/json" },
+  });
+  const loginBody = (await loginRes.json()) as { requestSuccessful?: boolean; responseBody?: { accessToken?: string }; responseMessage?: string };
+  const token = loginBody.responseBody?.accessToken;
+  if (!loginRes.ok || !loginBody.requestSuccessful || !token) throw new Error(loginBody.responseMessage || "Payment provider rejected the request");
+  const res = await fetch(`${cfg.monnifyBase}/api/v2/merchant/transactions/query?paymentReference=${encodeURIComponent(reference)}`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const body = (await res.json()) as {
+    requestSuccessful?: boolean;
+    responseMessage?: string;
+    responseBody?: { paymentStatus?: string; amountPaid?: string | number; metaData?: Record<string, unknown>; metadata?: Record<string, unknown> };
+  };
+  if (!res.ok || !body.requestSuccessful) throw new Error(body.responseMessage || "Could not verify the payment");
+  const data = body.responseBody || {};
+  const status = String(data.paymentStatus || "");
+  const meta = (data.metaData || data.metadata || {}) as Record<string, unknown>;
+  return {
+    paid: status === "PAID" || status === "OVERPAID",
+    status,
+    amountMinor: Math.round(Number(data.amountPaid || 0) * 100),
+    userId: meta.userId ? String(meta.userId) : undefined,
+  };
+}
+
 /** Capture a wallet top-up exactly once and credit the passenger wallet. */
 export async function confirmTopup(input: {
   reference: string;
@@ -300,7 +372,9 @@ export async function handlePaymentWebhook(
   }
   if (provider === "monnify") {
     const valid = verifyMonnifySignature(rawBody, headers.monnifySignature ?? null);
-    if (!valid && !paymentsConfig().monnifyBase.includes("sandbox")) {
+    const production = /^https:\/\/api\.monnify\.com(\/|$)/.test(paymentsConfig().monnifyBase);
+    // Monnify does not sign sandbox webhooks. Accept no signature there and on a custom dev bank, but never accept a wrong signature.
+    if (!valid && (production || headers.monnifySignature)) {
       throw new Error("Invalid Monnify signature");
     }
   }

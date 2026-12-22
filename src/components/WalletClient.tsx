@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDownLeft, Gift, Leaf, Share2, Wallet } from "lucide-react";
 import { Alert, Badge, Button, Card, CardHeader, Field, Input, Select, Spinner, Stat, statusTone } from "./ui";
@@ -32,6 +32,40 @@ export default function WalletClient(props: Props) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [copied, setCopied] = useState(false);
+  const [checking, setChecking] = useState(false);
+
+  // After the payment provider sends the user back to the wallet, confirm the payment and credit the wallet.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const reference = params.get("paymentReference") || params.get("reference") || params.get("trxref");
+    if (!reference) return;
+    let cancelled = false;
+    setChecking(true);
+    (async () => {
+      try {
+        const res = await fetch("/api/wallet/topup/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reference }) });
+        const d = await res.json();
+        if (cancelled) return;
+        if (d.walletMinor != null) setWalletMinor(Number(d.walletMinor));
+        if (res.ok && d.credited) {
+          setMessage("Wallet topped up.");
+          router.refresh();
+        } else if (res.ok) {
+          setMessage("Your payment is not confirmed yet. Refresh this page in a moment.");
+        } else {
+          setError(d.error || "Could not check the payment.");
+        }
+      } catch {
+        if (!cancelled) setError("Could not check the payment.");
+      } finally {
+        if (!cancelled) {
+          setChecking(false);
+          window.history.replaceState({}, "", "/app/wallet");
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [router]);
 
   async function topUp(e: React.FormEvent) {
     e.preventDefault();
@@ -69,6 +103,7 @@ export default function WalletClient(props: Props) {
         <Card>
           <CardHeader title="Top up your wallet" subtitle={props.paymentsMock ? undefined : "You will be redirected to the payment provider to complete the top-up."} />
           <form onSubmit={topUp} className="space-y-4 p-5">
+            {checking ? <Alert tone="info">Checking your payment…</Alert> : null}
             {error ? <Alert tone="error">{error}</Alert> : null}
             {message ? <Alert tone="success">{message}</Alert> : null}
             <div className="flex flex-wrap gap-2">
