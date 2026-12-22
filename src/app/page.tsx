@@ -18,7 +18,7 @@ export default async function LandingPage() {
   }
   let corridors: CorridorRow[] = [];
   try {
-    corridors = (await listCorridors()).filter((c) => c.code.startsWith("LAG-IKE") || c.code === "LAG-LEK-VI" || c.code === "LAG-VI-LEK" || c.code === "LAG-YAB-CBD");
+    corridors = await listCorridors();
   } catch {
     corridors = [];
   }

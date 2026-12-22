@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Activity, BadgeCheck, Banknote, Building2, Car, CheckCircle2, CreditCard, Gift, Landmark, Layers, ListChecks, Map as MapIcon, Pencil, Percent, ReceiptText, RefreshCw, ScrollText, Settings2, ShieldCheck, Users, Wallet,
+  Activity, BadgeCheck, Banknote, Building2, Car, CheckCircle2, CreditCard, Gift, Landmark, Layers, ListChecks, Map as MapIcon, Pencil, Percent, ReceiptText, RefreshCw, Route, ScrollText, Settings2, ShieldCheck, Users, Wallet,
 } from "lucide-react";
 import { Alert, Badge, Button, Card, CardHeader, Empty, Field, InfoTip, Input, Select, Spinner, Stat, Textarea, statusTone } from "./ui";
 import { formatNaira } from "@/lib/money";
@@ -25,6 +25,7 @@ const TABS = [
   { id: "remittances", label: "Remittances" },
   { id: "ledger", label: "Ledger" },
   { id: "geofences", label: "Geofences" },
+  { id: "corridors", label: "Corridors" },
   { id: "policy", label: "State policy packs" },
   { id: "branding", label: "Branding" },
   { id: "integrations", label: "Integrations" },
@@ -45,6 +46,7 @@ const ENDPOINTS: Record<string, string> = {
   remittances: "/api/admin/remittances",
   ledger: "/api/admin/ledger",
   geofences: "/api/admin/geofences",
+  corridors: "/api/admin/corridors",
   policy: "/api/admin/policy-packs",
   branding: "/api/admin/branding",
   integrations: "/api/admin/integrations",
@@ -247,6 +249,7 @@ export default function AdminClient({ adminName, adminId }: { adminName: string;
       {tab === "remittances" ? <RemittancesTab d={d} call={call} busy={busy} adminId={adminId} /> : null}
       {tab === "ledger" ? <LedgerTab d={d} /> : null}
       {tab === "geofences" ? <GeofencesTab d={d} call={call} busy={busy} /> : null}
+      {tab === "corridors" ? <CorridorsTab d={d} call={call} busy={busy} /> : null}
       {tab === "policy" ? <PolicyTab d={d} call={call} busy={busy} /> : null}
       {tab === "branding" ? <BrandingTab d={d} call={call} busy={busy} /> : null}
       {tab === "integrations" ? <IntegrationsTab d={d} /> : null}
@@ -1139,6 +1142,132 @@ function GeofencesTab({ d, call, busy }: TabProps) {
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" disabled={busy !== "" || points.length < 3}>{busy !== "" ? <Spinner /> : null} {f.id ? "Save changes" : "Create geofence"}</Button>
             {f.id ? <Button type="button" variant="ghost" onClick={() => { setF(blank); setPoints([]); setGeoError(""); }}>Cancel edit</Button> : null}
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
+}
+
+/* ---------------------------------- Corridors ---------------------------------- */
+function CorridorsTab({ d, call, busy }: TabProps) {
+  const blank = { id: "", code: "", name: "", state: "Lagos", description: "", active: true };
+  const [f, setF] = useState(blank);
+  const [points, setPoints] = useState<[number, number][]>([]);
+  const [drawing, setDrawing] = useState(true);
+  const [fitKey, setFitKey] = useState(0);
+  const [formError, setFormError] = useState("");
+  const pg = usePaged<Row>(d.corridors);
+  if (!d.corridors) return <Empty title="Loading corridors…" />;
+
+  function parsePath(raw: unknown): [number, number][] {
+    if (!Array.isArray(raw)) return [];
+    return (raw as unknown[])
+      .filter((p): p is [number, number] => Array.isArray(p) && p.length >= 2)
+      .map((p) => [Number(p[0]), Number(p[1])] as [number, number])
+      .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  }
+
+  function startEdit(c: Row) {
+    setF({ id: c.id, code: c.code || "", name: c.name || "", state: c.state || "Lagos", description: c.description || "", active: !!c.active });
+    setPoints(parsePath(c.path));
+    setDrawing(true);
+    setFormError("");
+    setFitKey(Date.now());
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError("");
+    if (points.length < 2) { setFormError("Add at least 2 points on the map along the road."); return; }
+    const r = await call("/api/admin/corridors", "POST", {
+      ...(f.id ? { id: f.id } : {}),
+      code: f.code,
+      name: f.name,
+      state: f.state,
+      description: f.description || null,
+      path: points,
+      active: f.active,
+    });
+    if (r) { setF(blank); setPoints([]); setDrawing(true); }
+  }
+
+  return (
+    <div className="space-y-5">
+      <Card>
+        <CardHeader title="Corridors" subtitle="A booking matches a corridor when it overlaps the path and goes the same direction. Add each direction as its own corridor." />
+        <div className="overflow-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-2.5">Code</th><th className="px-5 py-2.5">Name</th><th className="px-5 py-2.5">State</th><th className="px-5 py-2.5">Points</th><th className="px-5 py-2.5">Status</th><th className="px-5 py-2.5" /></tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {pg.slice.map((c: Row) => (
+                <tr key={c.id}>
+                  <td className="px-5 py-2.5 font-mono text-xs">{c.code}</td>
+                  <td className="px-5 py-2.5 font-medium">{c.name}{c.description ? <div className="max-w-xs truncate text-xs text-slate-400">{c.description}</div> : null}</td>
+                  <td className="px-5 py-2.5 text-xs">{c.state}</td>
+                  <td className="px-5 py-2.5 text-xs">{Array.isArray(c.path) ? c.path.length : 0}</td>
+                  <td className="px-5 py-2.5"><Badge tone={c.active ? "green" : "slate"}>{c.active ? "active" : "inactive"}</Badge></td>
+                  <td className="px-5 py-2.5 text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button size="sm" variant="secondary" disabled={busy !== ""} onClick={() => startEdit(c)}><Pencil className="h-3 w-3" /> Edit</Button>
+                      <Button size="sm" variant="ghost" disabled={busy !== ""} onClick={() => call("/api/admin/corridors", "PATCH", { id: c.id, active: !c.active })}>{c.active ? "Deactivate" : "Activate"}</Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={pg.page} pageSize={pg.pageSize} total={pg.total} onPage={pg.setPage} onPageSize={pg.setPageSize} />
+      </Card>
+      <Card>
+        <CardHeader title={f.id ? "Edit corridor path" : "Create a corridor"} action={<InfoTip text="Click the map to add points along the road in travel order. Drag a numbered point to move it." />} />
+        <form className="space-y-4 p-5" onSubmit={save}>
+          {formError ? <Alert tone="error">{formError}</Alert> : null}
+          {f.id ? <Alert tone="info">Editing an existing corridor. Saving replaces its path and code.</Alert> : null}
+          <div className="grid gap-4 sm:grid-cols-4">
+            <Field label="Code"><Input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} placeholder="LAG-IKE-LEK" required minLength={2} maxLength={40} /></Field>
+            <Field label="Name" className="sm:col-span-2"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Ikeja -> Lekki" required minLength={3} /></Field>
+            <Field label="State">
+              <Select value={f.state} onChange={(e) => setF({ ...f, state: e.target.value })}>
+                {NIGERIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </Select>
+            </Field>
+            <Field label="Description (optional)" className="sm:col-span-4"><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Nearby areas corridor" maxLength={300} /></Field>
+            <Field label="Status">
+              <Select value={f.active ? "active" : "inactive"} onChange={(e) => setF({ ...f, active: e.target.value === "active" })}>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </Select>
+            </Field>
+          </div>
+          <div>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-sm font-medium text-slate-700"><Route className="h-4 w-4 text-brand" /> Path points <span className="text-xs font-normal text-slate-500">({points.length} point{points.length === 1 ? "" : "s"})</span></div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant={drawing ? "primary" : "secondary"} onClick={() => setDrawing((v) => !v)}>{drawing ? "Drawing: on" : "Drawing: off"}</Button>
+                <Button type="button" size="sm" variant="secondary" disabled={points.length === 0} onClick={() => setPoints((p) => p.slice(0, -1))}>Undo point</Button>
+                <Button type="button" size="sm" variant="secondary" disabled={points.length === 0} onClick={() => setPoints([])}>Clear</Button>
+                <Button type="button" size="sm" variant="secondary" disabled={points.length < 2} onClick={() => { setPoints((p) => [...p].reverse()); setFitKey(Date.now()); }}>Reverse direction</Button>
+                <Button type="button" size="sm" variant="secondary" disabled={points.length === 0} onClick={() => setFitKey(Date.now())}>Fit path</Button>
+              </div>
+            </div>
+            <GeofenceMap
+              points={points}
+              drawing={drawing}
+              fitKey={fitKey}
+              shape="path"
+              onAdd={(lng, lat) => setPoints((p) => [...p, [lng, lat]])}
+              onMove={(index, lng, lat) => setPoints((p) => p.map((pt, i) => (i === index ? [lng, lat] as [number, number] : pt)))}
+            />
+            <p className="mt-2 text-xs text-slate-500">
+              {drawing ? "Click the map along the road from the start point to the end point." : "Drawing is off. Turn it on to add points."} Points are saved as [longitude, latitude]. Use “Reverse direction” to make the return corridor.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" disabled={busy !== "" || points.length < 2}>{busy !== "" ? <Spinner /> : null} {f.id ? "Save changes" : "Create corridor"}</Button>
+            {f.id ? <Button type="button" variant="ghost" onClick={() => { setF(blank); setPoints([]); setFormError(""); }}>Cancel edit</Button> : null}
           </div>
         </form>
       </Card>

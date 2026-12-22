@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
-import { MapContainer, TileLayer, Polygon, Marker, useMap, useMapEvents } from "react-leaflet";
+import { MapContainer, TileLayer, Polygon, Polyline, Marker, useMap, useMapEvents } from "react-leaflet";
 
 type Point = [number, number]; // [lng, lat]
 
@@ -46,22 +46,27 @@ export default function GeofenceLeaflet({
   onAdd,
   onMove,
   fitKey,
+  shape = "polygon",
 }: {
   points: Point[];
   drawing: boolean;
   onAdd: (lng: number, lat: number) => void;
   onMove: (index: number, lng: number, lat: number) => void;
   fitKey: number;
+  shape?: "polygon" | "path";
 }) {
   const center: [number, number] = points.length > 0 ? [points[0][1], points[0][0]] : [6.5244, 3.3792];
   return (
     <div className="h-[360px] w-full overflow-hidden rounded-xl border border-slate-200">
       <MapContainer center={center} zoom={11} scrollWheelZoom className="h-full w-full" attributionControl={false}>
         <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-        {points.length >= 3 ? (
+        {shape === "path" && points.length >= 2 ? (
+          <Polyline positions={points.map((p) => [p[1], p[0]] as [number, number])} pathOptions={{ color: "#0f766e", weight: 4 }} />
+        ) : null}
+        {shape !== "path" && points.length >= 3 ? (
           <Polygon positions={points.map((p) => [p[1], p[0]] as [number, number])} pathOptions={{ color: "#0f766e", weight: 3, fillColor: "#0f766e", fillOpacity: 0.18 }} />
         ) : null}
-        {points.length >= 2 && points.length < 3 ? (
+        {shape !== "path" && points.length >= 2 && points.length < 3 ? (
           <Polygon positions={points.map((p) => [p[1], p[0]] as [number, number])} pathOptions={{ color: "#0f766e", weight: 2, dashArray: "4 6", fill: false }} />
         ) : null}
         {points.map((p, i) => (

@@ -13,6 +13,7 @@ export type GeofenceMapProps = {
   onAdd: (lng: number, lat: number) => void;
   onMove: (index: number, lng: number, lat: number) => void;
   fitKey: number;
+  shape?: "polygon" | "path";
 };
 
 export default function GeofenceMap(props: GeofenceMapProps) {
