@@ -15,6 +15,8 @@ export type MapViewProps = {
   route?: [number, number][] | null;
   driver?: { lat: number; lng: number } | null;
   sos?: { lat: number; lng: number } | null;
+  /** Service area polygons as [lng, lat] points. */
+  serviceAreas?: [number, number][][];
   pickMode?: "origin" | "destination" | null;
   onPick?: (lat: number, lng: number) => void;
   focus?: MapFocus | null;

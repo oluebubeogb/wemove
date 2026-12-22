@@ -3,7 +3,7 @@ import { getAuthUser } from "@/lib/auth";
 import { many, query, one } from "@/lib/db";
 import { getBalanceByCode } from "@/lib/ledger";
 import { PILOT_STATE, paymentsConfig } from "@/lib/config";
-import { listCorridors } from "@/lib/policy";
+import { listCorridors, listGeofences } from "@/lib/policy";
 import { PILOT_PLACES } from "@/lib/address";
 import { formatNaira } from "@/lib/money";
 import BookClient from "@/components/BookClient";
@@ -19,10 +19,11 @@ export default async function AppHome() {
   const user = await getAuthUser();
   if (!user) redirect("/login");
 
-  const [wallet, carbonRow, corridors, programmes, groups, active] = await Promise.all([
+  const [wallet, carbonRow, corridors, fences, programmes, groups, active] = await Promise.all([
     getBalanceByCode({ query }, `wallet:${user.id}`),
     one<{ balance_minor: string }>("SELECT balance_minor FROM carbon_balances WHERE user_id = $1", [user.id]),
     listCorridors(),
+    listGeofences(),
     many<ProgrammeRow>(
       `SELECT * FROM programmes
        WHERE active = TRUE AND type = 'passenger_subsidy' AND jurisdiction = $1
@@ -46,6 +47,8 @@ export default async function AppHome() {
       [user.id]
     ),
   ]);
+
+  const serviceAreas = fences.filter((f) => f.class === "service_area").map((f) => f.polygon);
 
   // Only groups this user actually belongs to are offered as employer budgets; membership check stays authoritative server-side.
   const groupsFiltered = groups.filter(Boolean);
@@ -84,6 +87,7 @@ export default async function AppHome() {
         walletMinor={wallet.balanceMinor}
         carbonMinor={Number(carbonRow?.balance_minor || 0)}
         places={PILOT_PLACES.map((p) => ({ label: p.label, address: p.address, lat: p.lat, lng: p.lng, source: p.source }))}
+        serviceAreas={serviceAreas}
         paymentsMock={paymentsConfig().provider === "mock" || !["paystack", "flutterwave", "monnify"].includes(paymentsConfig().provider)}
         gender={user.gender}
       />

@@ -36,6 +36,7 @@ type Props = {
   walletMinor: number;
   carbonMinor: number;
   places: PlaceResult[];
+  serviceAreas: [number, number][][];
   paymentsMock: boolean;
   gender: string | null;
 };
@@ -261,6 +262,7 @@ export default function BookClient(props: Props) {
                 origin={origin}
                 destination={destination}
                 route={quote?.routePath || null}
+                serviceAreas={props.serviceAreas}
                 pickMode={pickMode}
                 focus={mapFocus}
                 onPick={(lat, lng) => setPinned(lat, lng)}

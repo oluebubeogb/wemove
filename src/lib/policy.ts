@@ -64,11 +64,12 @@ export async function resolveJurisdiction(
   }
   for (const s of states) geofenceVersion = Math.max(geofenceVersion, s.version);
 
+  // Any active service area makes the point serviceable. Do not filter by the
+  // jurisdiction text, so a newly drawn area still works when its label differs
+  // from the state boundary label.
   let insideServiceArea = services.length === 0;
   if (services.length > 0) {
-    const stateServices = services.filter((f) => f.jurisdiction === jurisdiction);
-    const pool = stateServices.length > 0 ? stateServices : services;
-    insideServiceArea = pool.some((f) =>
+    insideServiceArea = services.some((f) =>
       pointInPolygonWithHysteresis(point, f.polygon, previous?.insideServiceArea, 0.25)
     );
   }
