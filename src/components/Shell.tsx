@@ -65,8 +65,8 @@ export default function Shell({ user, branding, children }: { user: AuthUser; br
   return (
     <div className="flex min-h-screen bg-slate-50">
       {open ? <div className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden" onClick={() => setOpen(false)} /> : null}
-      <aside className={cn("fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform lg:static lg:translate-x-0", open ? "translate-x-0" : "-translate-x-full")}>
-        <div className="flex h-16 items-center justify-between border-b border-slate-100 px-5">
+      <aside className={cn("fixed inset-y-0 left-0 z-40 flex h-screen w-64 flex-col border-r border-slate-200 bg-white transition-transform lg:sticky lg:top-0 lg:translate-x-0", open ? "translate-x-0" : "-translate-x-full")}>
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-100 px-5">
           <Link href="/" className="flex items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={branding.logoUrl || "/logo.png"} alt={branding.name} className="h-9 w-auto max-w-[140px] object-contain" />
@@ -74,7 +74,7 @@ export default function Shell({ user, branding, children }: { user: AuthUser; br
           </Link>
           <button className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu"><X className="h-4 w-4" /></button>
         </div>
-        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        <nav className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3 py-4">
           {sections.map((s) => (
             <div key={s.section}>
               <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-widest text-slate-400">{s.section}</div>
@@ -91,7 +91,7 @@ export default function Shell({ user, branding, children }: { user: AuthUser; br
             </div>
           ))}
         </nav>
-        <div className="border-t border-slate-100 p-3">
+        <div className="shrink-0 border-t border-slate-100 p-3">
           <div className="flex items-center gap-3 rounded-lg px-2 py-2">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-bold text-brand">{user.fullName.slice(0, 1).toUpperCase()}</span>
             <div className="min-w-0 flex-1">
