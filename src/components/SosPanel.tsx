@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Radio, Siren, Square, X } from "lucide-react";
+import type { Room } from "livekit-client";
 import { Alert, Button, Spinner } from "./ui";
 
 type Incident = {
@@ -20,26 +21,52 @@ type UploadInfo = {
   expiresAt: number | null;
 };
 
+type LiveKitInfo = { room?: string; url?: string; token?: string };
+
+type ClipKind = "audio" | "video";
+
 const ACTIVE = ["active", "active_local", "starting"];
 const CLIP_MS = 58_000;
 
-function clipKey(incidentId: string, seq: number) {
-  return `${incidentId}-${seq}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+function clipKey(incidentId: string, kind: ClipKind, seq: number) {
+  return `${incidentId}-${kind}-${seq}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function camLabelFor(track: MediaStreamTrack) {
+  let facing = "";
+  try {
+    facing = track.getSettings().facingMode || "";
+  } catch {
+    // ignore
+  }
+  const label = (track.label || "").toLowerCase();
+  if (facing === "environment" || /back|rear|environment/.test(label)) return "rear";
+  if (facing === "user" || /front|user|facetime|webcam/.test(label)) return "front";
+  return "camera";
+}
+
+function pickAudioMime() {
+  return ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
+}
+
+function pickVideoMime() {
+  return ["video/webm;codecs=vp8,opus", "video/webm;codecs=vp9,opus", "video/webm", "video/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
 }
 
 /**
  * Smart SOS control for an active trip. Starts a Smart SOS session through the
- * WeMove backend (API key never reaches the browser), streams location every 4 s
- * and records audio as separate complete clips (about 60 s each, no timeslice).
+ * WeMove backend (API key never reaches the browser), streams location every 4 s,
+ * publishes live audio and camera over LiveKit, and records separate complete clips
+ * (about 60 s each, no timeslice): audio-only clips and video-with-sound clips.
  * Each clip uploads directly to Smart SOS with the short-lived upload token as
- * X-Session-Token, ?seq=<n> and an Idempotency-Key. When no upload token is
- * available (mock mode or fallback) clips relay through WeMove. A local
- * safety-desk case is kept if Smart SOS is unreachable or disabled.
+ * X-Session-Token, ?seq=<n>, ?cam=<rear|front|...> and an Idempotency-Key. When no
+ * upload token is available (mock mode or fallback) clips relay through WeMove.
+ * A local safety-desk case is kept if Smart SOS is unreachable or disabled.
  */
 export default function SosPanel({ tripId, initialIncident }: { tripId: string; initialIncident?: Incident | null }) {
   const [confirming, setConfirming] = useState(false);
   const [incident, setIncident] = useState<Incident | null>(initialIncident ?? null);
-  const [livekit, setLivekit] = useState<{ room?: string; url?: string } | null>(null);
+  const [livekit, setLivekit] = useState<LiveKitInfo | null>(null);
   const [upload, setUpload] = useState<UploadInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,20 +74,35 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
   const [locationCount, setLocationCount] = useState(0);
   const [lastPushAt, setLastPushAt] = useState<string>("");
   const [audioChunks, setAudioChunks] = useState(0);
+  const [videoChunks, setVideoChunks] = useState(0);
   const [audioState, setAudioState] = useState<"idle" | "starting" | "live" | "unavailable">("idle");
-  const [mediaNote, setMediaNote] = useState("");
+  const [cameraState, setCameraState] = useState<"idle" | "starting" | "live" | "unavailable">("idle");
+  const [liveState, setLiveState] = useState<"idle" | "connecting" | "live" | "unavailable">("idle");
+  const [audioNote, setAudioNote] = useState("");
+  const [videoNote, setVideoNote] = useState("");
+  const [liveNote, setLiveNote] = useState("");
   const [geoState, setGeoState] = useState<"idle" | "live" | "unavailable">("idle");
-  const recorderRef = useRef<MediaRecorder | null>(null);
+
   const streamRef = useRef<MediaStream | null>(null);
-  const clipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const seqRef = useRef(0);
-  const uploadChainRef = useRef<Promise<void>>(Promise.resolve());
+  const audioRecorderRef = useRef<MediaRecorder | null>(null);
+  const videoRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const videoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const audioSeqRef = useRef(0);
+  const videoSeqRef = useRef(0);
+  const audioChainRef = useRef<Promise<void>>(Promise.resolve());
+  const videoChainRef = useRef<Promise<void>>(Promise.resolve());
+  const camRef = useRef("camera");
+  const lkRoomRef = useRef<Room | null>(null);
+  const lkPublishedRef = useRef(false);
+  const livekitRef = useRef<LiveKitInfo | null>(null);
   const stoppingRef = useRef(false);
-  const startingRef = useRef(false);
+  const mediaStartingRef = useRef(false);
   const incidentRef = useRef<Incident | null>(initialIncident ?? null);
   const uploadRef = useRef<UploadInfo | null>(null);
   incidentRef.current = incident;
   uploadRef.current = upload;
+  livekitRef.current = livekit;
   const active = !!incident && ACTIVE.includes(incident.status);
 
   const renewUpload = useCallback(async (incidentId: string): Promise<boolean> => {
@@ -68,6 +110,10 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
       const res = await fetch(`/api/safety/sos/${incidentId}/upload-token`, { method: "POST" });
       if (!res.ok) return false;
       const d = await res.json();
+      if (d.livekit?.url && d.livekit?.token) {
+        // A restored SOS has no publisher token yet; take the fresh one from the backend.
+        setLivekit((cur) => (cur?.token ? cur : d.livekit));
+      }
       if (!d.upload) return false;
       uploadRef.current = d.upload;
       setUpload(d.upload);
@@ -77,21 +123,31 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
     }
   }, []);
 
-  const uploadClip = useCallback(async (incidentId: string, blob: Blob, seq: number) => {
-    const contentType = blob.type || "audio/webm";
-    const idem = clipKey(incidentId, seq);
+  const uploadClip = useCallback(async (incidentId: string, kind: ClipKind, blob: Blob, seq: number, cam?: string) => {
+    const contentType = blob.type || (kind === "audio" ? "audio/webm" : "video/webm");
+    const idem = clipKey(incidentId, kind, seq);
+    const label = kind === "audio" ? "Audio" : "Video";
+    const setNote = (s: string) => (kind === "audio" ? setAudioNote(s) : setVideoNote(s));
+    const countDone = () => (kind === "audio" ? setAudioChunks((c) => c + 1) : setVideoChunks((c) => c + 1));
+    const camQuery = kind === "video" ? `&cam=${encodeURIComponent(cam || "camera")}` : "";
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const up = uploadRef.current;
         if (up) {
-          const res = await fetch(`${up.baseUrl}/api/partner/v1/sessions/${encodeURIComponent(up.sessionId)}/audio?seq=${seq}`, {
+          const headers: Record<string, string> = {
+            "Content-Type": contentType,
+            "X-Session-Token": up.uploadToken,
+            "Idempotency-Key": idem,
+          };
+          if (kind === "video") headers["X-Sos-Cam"] = cam || "camera";
+          const res = await fetch(`${up.baseUrl}/api/partner/v1/sessions/${encodeURIComponent(up.sessionId)}/${kind}?seq=${seq}${camQuery}`, {
             method: "POST",
-            headers: { "Content-Type": contentType, "X-Session-Token": up.uploadToken, "Idempotency-Key": idem },
+            headers,
             body: blob,
           });
           if (res.ok) {
-            setAudioChunks((c) => c + 1);
-            setMediaNote("");
+            countDone();
+            setNote("");
             return;
           }
           if (res.status === 401) {
@@ -103,23 +159,31 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
             setUpload(null);
           } else if (res.status !== 408 && res.status !== 429 && res.status < 500) {
             const body = await res.json().catch(() => ({}));
-            setMediaNote(`Audio clip ${seq} rejected by Smart SOS: ${body.message || body.error || res.status}`);
+            setNote(`${label} clip ${seq} rejected by Smart SOS: ${body.message || body.error || res.status}`);
             return;
           }
         }
         // Relay through WeMove (mock mode or fallback when direct upload is not available).
-        const relay = await fetch(`/api/safety/sos/${incidentId}/audio?seq=${seq}`, {
+        const headers: Record<string, string> = { "Content-Type": contentType, "Idempotency-Key": idem };
+        if (kind === "video") headers["X-Sos-Cam"] = cam || "camera";
+        const relay = await fetch(`/api/safety/sos/${incidentId}/${kind}?seq=${seq}${camQuery}`, {
           method: "POST",
-          headers: { "Content-Type": contentType, "Idempotency-Key": idem },
+          headers,
           body: blob,
         });
         if (relay.ok) {
-          setAudioChunks((c) => c + 1);
+          const d = await relay.json().catch(() => ({}));
+          if (d && d.forwarded === false) {
+            setNote(d.message || `${label} clip ${seq} was not forwarded to Smart SOS.`);
+          } else {
+            setNote("");
+            countDone();
+          }
           return;
         }
         if (relay.status >= 400 && relay.status < 500 && relay.status !== 408 && relay.status !== 429) {
           const d = await relay.json().catch(() => ({}));
-          setMediaNote(d.error || d.message || `Audio clip ${seq} was not accepted`);
+          setNote(d.error || d.message || `${label} clip ${seq} was not accepted`);
           return;
         }
       } catch {
@@ -127,26 +191,118 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
       }
       await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
     }
-    setMediaNote(`Audio clip ${seq} could not be uploaded after retries.`);
+    setNote(`${label} clip ${seq} could not be uploaded after retries.`);
   }, [renewUpload]);
 
-  const queueUpload = useCallback((incidentId: string, blob: Blob, seq: number) => {
-    uploadChainRef.current = uploadChainRef.current.then(() => uploadClip(incidentId, blob, seq)).catch(() => {});
+  const queueUpload = useCallback((incidentId: string, kind: ClipKind, blob: Blob, seq: number, cam?: string) => {
+    const chain = kind === "audio" ? audioChainRef : videoChainRef;
+    chain.current = chain.current.then(() => uploadClip(incidentId, kind, blob, seq, cam)).catch(() => {});
   }, [uploadClip]);
 
-  // Starts one complete clip. When it stops, the next clip starts and the blob uploads.
-  const startClipRef = useRef<(incidentId: string) => void>(() => {});
-  startClipRef.current = (incidentId: string) => {
+  // ---- LiveKit publish (live audio + camera) ----
+  const publishLive = useCallback(async () => {
+    const room = lkRoomRef.current;
+    const stream = streamRef.current;
+    if (!room || !stream || lkPublishedRef.current) return;
+    const lk = livekitRef.current;
+    if (!lk?.url || !lk?.token || lk.url.includes("mock-livekit")) return;
+    lkPublishedRef.current = true;
+    try {
+      const LK = await import("livekit-client");
+      const audio = stream.getAudioTracks()[0];
+      if (audio && audio.readyState === "live") {
+        const aTrack = new LK.LocalAudioTrack(audio, undefined, true);
+        await room.localParticipant.publishTrack(aTrack, { name: "mic", source: LK.Track.Source.Microphone });
+      }
+      const video = stream.getVideoTracks()[0];
+      if (video && video.readyState === "live") {
+        const vTrack = new LK.LocalVideoTrack(video, undefined, true);
+        await room.localParticipant.publishTrack(vTrack, {
+          name: camRef.current || "camera",
+          source: LK.Track.Source.Camera,
+          simulcast: false,
+          videoEncoding: { maxBitrate: 200_000, maxFramerate: 10 },
+        });
+      }
+      setLiveState("live");
+      setLiveNote("");
+    } catch (err) {
+      lkPublishedRef.current = false;
+      setLiveState("unavailable");
+      setLiveNote(`Live stream failed: ${(err as Error).message}`);
+    }
+  }, []);
+  const publishLiveRef = useRef(publishLive);
+  publishLiveRef.current = publishLive;
+
+  // Connect to the LiveKit room when a publisher token is available (fresh start or resumed SOS).
+  useEffect(() => {
+    const lk = livekit;
+    const sid = incident?.smart_sos_session_id || "";
+    if (!active || !lk?.url || !lk?.token || !sid || sid.startsWith("mock_") || lk.url.includes("mock-livekit")) return;
+    let cancelled = false;
+    setLiveState("connecting");
+    (async () => {
+      try {
+        const LK = await import("livekit-client");
+        const room = new LK.Room({ adaptiveStream: true, dynacast: true });
+        room.on(LK.RoomEvent.Disconnected, () => {
+          if (lkRoomRef.current === room) {
+            lkRoomRef.current = null;
+            lkPublishedRef.current = false;
+            setLiveState("idle");
+          }
+        });
+        await room.connect(lk.url!, lk.token!);
+        if (cancelled) {
+          try {
+            room.disconnect();
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        lkRoomRef.current = room;
+        await publishLiveRef.current();
+      } catch (err) {
+        if (!cancelled) {
+          setLiveState("unavailable");
+          setLiveNote(`Live stream failed: ${(err as Error).message}`);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      const room = lkRoomRef.current;
+      lkRoomRef.current = null;
+      lkPublishedRef.current = false;
+      if (room) {
+        try {
+          room.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [active, incident?.smart_sos_session_id, livekit?.url, livekit?.token]);
+
+  // ---- Clip recorders (one complete, playable clip per stop) ----
+  const startAudioClipRef = useRef<(incidentId: string) => void>(() => {});
+  startAudioClipRef.current = (incidentId: string) => {
     const stream = streamRef.current;
     if (!stream || stoppingRef.current) return;
-    if (typeof MediaRecorder === "undefined") {
+    const track = stream.getAudioTracks()[0];
+    if (!track || track.readyState !== "live" || typeof MediaRecorder === "undefined") {
       setAudioState("unavailable");
       return;
     }
-    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
+    const mime = pickAudioMime();
+    let clone: MediaStreamTrack;
     let rec: MediaRecorder;
     try {
-      rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      clone = track.clone();
+      const recStream = new MediaStream([clone]);
+      rec = new MediaRecorder(recStream, mime ? { mimeType: mime, audioBitsPerSecond: 64_000 } : { audioBitsPerSecond: 64_000 });
     } catch {
       setAudioState("unavailable");
       return;
@@ -156,17 +312,33 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
       if (ev.data && ev.data.size > 0) parts.push(ev.data);
     };
     rec.onstop = () => {
+      try {
+        clone.stop();
+      } catch {
+        // ignore
+      }
       const type = rec.mimeType || mime || "audio/webm";
       const blob = parts.length === 1 ? parts[0] : new Blob(parts, { type });
-      if (blob.size > 0) queueUpload(incidentId, blob, seqRef.current++);
-      if (recorderRef.current === rec) recorderRef.current = null;
-      if (!stoppingRef.current) startClipRef.current(incidentId);
+      if (blob.size > 0) queueUpload(incidentId, "audio", blob, audioSeqRef.current++);
+      if (audioRecorderRef.current === rec) audioRecorderRef.current = null;
+      if (!stoppingRef.current) startAudioClipRef.current(incidentId);
     };
-    recorderRef.current = rec;
-    // No timeslice: one complete, playable WebM/MP4 clip per stop.
-    rec.start();
-    if (clipTimerRef.current) clearTimeout(clipTimerRef.current);
-    clipTimerRef.current = setTimeout(() => {
+    audioRecorderRef.current = rec;
+    try {
+      // No timeslice: one complete, playable WebM/MP4 clip per stop.
+      rec.start();
+    } catch {
+      try {
+        clone.stop();
+      } catch {
+        // ignore
+      }
+      audioRecorderRef.current = null;
+      setAudioState("unavailable");
+      return;
+    }
+    if (audioTimerRef.current) clearTimeout(audioTimerRef.current);
+    audioTimerRef.current = setTimeout(() => {
       try {
         if (rec.state !== "inactive") rec.stop();
       } catch {
@@ -175,53 +347,194 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
     }, CLIP_MS);
   };
 
-  const beginAudio = useCallback(async (incidentId: string) => {
-    if (streamRef.current || startingRef.current) return;
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setAudioState("unavailable");
+  const startVideoClipRef = useRef<(incidentId: string) => void>(() => {});
+  startVideoClipRef.current = (incidentId: string) => {
+    const stream = streamRef.current;
+    if (!stream || stoppingRef.current) return;
+    const vTrack = stream.getVideoTracks()[0];
+    if (!vTrack || vTrack.readyState !== "live" || typeof MediaRecorder === "undefined") {
+      setCameraState("unavailable");
       return;
     }
-    startingRef.current = true;
-    setAudioState("starting");
+    const mime = pickVideoMime();
+    const clones: MediaStreamTrack[] = [];
+    let rec: MediaRecorder;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      stoppingRef.current = false;
-      startingRef.current = false;
-      setAudioState("live");
-      startClipRef.current(incidentId);
+      const vClone = vTrack.clone();
+      clones.push(vClone);
+      const tracks: MediaStreamTrack[] = [vClone];
+      const aTrack = stream.getAudioTracks()[0];
+      if (aTrack && aTrack.readyState === "live") {
+        const aClone = aTrack.clone();
+        clones.push(aClone);
+        tracks.push(aClone);
+      }
+      const opts: MediaRecorderOptions = { videoBitsPerSecond: 250_000 };
+      if (tracks.length > 1) opts.audioBitsPerSecond = 48_000;
+      if (mime) opts.mimeType = mime;
+      rec = new MediaRecorder(new MediaStream(tracks), opts);
     } catch {
-      startingRef.current = false;
-      setAudioState("unavailable");
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-  }, []);
-
-  // Stops the current clip, keeps the stream open for nothing, and waits until the final clip is uploaded.
-  const stopAudio = useCallback((): Promise<void> => {
-    stoppingRef.current = true;
-    startingRef.current = false;
-    if (clipTimerRef.current) {
-      clearTimeout(clipTimerRef.current);
-      clipTimerRef.current = null;
-    }
-    const rec = recorderRef.current;
-    recorderRef.current = null;
-    let stopped: Promise<void> = Promise.resolve();
-    if (rec && rec.state !== "inactive") {
-      stopped = new Promise<void>((resolve) => {
-        rec.addEventListener("stop", () => resolve(), { once: true });
+      clones.forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // ignore
+        }
       });
+      setCameraState("unavailable");
+      setVideoNote("Video clips are not supported on this device (live video and audio still run).");
+      return;
+    }
+    const parts: Blob[] = [];
+    rec.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) parts.push(ev.data);
+    };
+    rec.onstop = () => {
+      clones.forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // ignore
+        }
+      });
+      const type = rec.mimeType || mime || "video/webm";
+      const blob = parts.length === 1 ? parts[0] : new Blob(parts, { type });
+      if (blob.size > 0) queueUpload(incidentId, "video", blob, videoSeqRef.current++, camRef.current);
+      if (videoRecorderRef.current === rec) videoRecorderRef.current = null;
+      if (!stoppingRef.current) startVideoClipRef.current(incidentId);
+    };
+    videoRecorderRef.current = rec;
+    try {
+      rec.start();
+    } catch {
+      clones.forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // ignore
+        }
+      });
+      videoRecorderRef.current = null;
+      setCameraState("unavailable");
+      setVideoNote("Video recorder could not start on this device (live video and audio still run).");
+      return;
+    }
+    if (videoTimerRef.current) clearTimeout(videoTimerRef.current);
+    videoTimerRef.current = setTimeout(() => {
       try {
-        rec.stop();
+        if (rec.state !== "inactive") rec.stop();
       } catch {
-        stopped = Promise.resolve();
+        // ignore
+      }
+    }, CLIP_MS);
+  };
+
+  const beginMedia = useCallback(async (incidentId: string) => {
+    if (streamRef.current || mediaStartingRef.current) return;
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setAudioState("unavailable");
+      setCameraState("unavailable");
+      return;
+    }
+    mediaStartingRef.current = true;
+    stoppingRef.current = false;
+    setAudioState("starting");
+    setCameraState("starting");
+    const mobile =
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const audioConstraints: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    let stream: MediaStream | null = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: audioConstraints,
+        video: { facingMode: { ideal: mobile ? "environment" : "user" }, width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 10 } },
+      });
+    } catch {
+      // No camera permission or no camera: keep audio and location working.
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false });
+      } catch {
+        stream = null;
       }
     }
+    mediaStartingRef.current = false;
+    if (!stream) {
+      setAudioState("unavailable");
+      setCameraState("unavailable");
+      return;
+    }
+    if (stoppingRef.current) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    streamRef.current = stream;
+    const audioTrack = stream.getAudioTracks()[0];
+    const videoTrack = stream.getVideoTracks()[0];
+    const hasAudio = !!audioTrack && audioTrack.readyState === "live";
+    const hasVideo = !!videoTrack && videoTrack.readyState === "live";
+    if (videoTrack) camRef.current = camLabelFor(videoTrack);
+    setAudioState(hasAudio ? "live" : "unavailable");
+    setCameraState(hasVideo ? "live" : "unavailable");
+    if (hasVideo) setVideoNote("");
+    if (hasAudio) startAudioClipRef.current(incidentId);
+    if (hasVideo) startVideoClipRef.current(incidentId);
+    // If the LiveKit room is already connected, publish the new tracks now.
+    void publishLiveRef.current();
+  }, []);
+
+  // Stops all recorders and the live publisher, then waits until the final clips are uploaded.
+  const stopMedia = useCallback((): Promise<void> => {
+    stoppingRef.current = true;
+    mediaStartingRef.current = false;
+    if (audioTimerRef.current) {
+      clearTimeout(audioTimerRef.current);
+      audioTimerRef.current = null;
+    }
+    if (videoTimerRef.current) {
+      clearTimeout(videoTimerRef.current);
+      videoTimerRef.current = null;
+    }
+    const waits: Promise<void>[] = [];
+    const stopRec = (rec: MediaRecorder | null) => {
+      if (!rec || rec.state === "inactive") return;
+      waits.push(
+        new Promise<void>((resolve) => {
+          rec.addEventListener("stop", () => resolve(), { once: true });
+          try {
+            rec.stop();
+          } catch {
+            resolve();
+          }
+        })
+      );
+    };
+    stopRec(audioRecorderRef.current);
+    stopRec(videoRecorderRef.current);
+    audioRecorderRef.current = null;
+    videoRecorderRef.current = null;
+    const room = lkRoomRef.current;
+    lkRoomRef.current = null;
+    lkPublishedRef.current = false;
+    if (room) {
+      try {
+        void room.localParticipant.setMicrophoneEnabled(false).catch(() => {});
+        void room.localParticipant.setCameraEnabled(false).catch(() => {});
+      } catch {
+        // ignore
+      }
+      try {
+        room.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    setLiveState("idle");
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
-    return stopped.then(() => uploadChainRef.current).then(() => undefined, () => undefined);
+    return Promise.all(waits)
+      .then(() => Promise.all([audioChainRef.current, videoChainRef.current]))
+      .then(() => undefined, () => undefined);
   }, []);
 
   const pushLocation = useCallback(async () => {
@@ -248,7 +561,7 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
           if (res.ok) {
             setLocationCount((c) => c + 1);
             setLastPushAt(new Date().toLocaleTimeString());
-            setIncident((cur) => cur ? { ...cur, last_location: { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy } } : cur);
+            setIncident((cur) => (cur ? { ...cur, last_location: { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy } } : cur));
           }
         } catch {
           // The next tick retries. Location stays queued in the browser geolocation service.
@@ -266,7 +579,7 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
     return () => clearInterval(t);
   }, [active, pushLocation]);
 
-  // Active incident restored from the trip page: mint a fresh upload token for direct uploads.
+  // Active incident restored from the trip page: mint fresh upload and publisher tokens.
   useEffect(() => {
     const inc = incidentRef.current;
     if (!active || !inc?.smart_sos_session_id || inc.smart_sos_session_id.startsWith("mock_") || uploadRef.current) return;
@@ -274,22 +587,24 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
   }, [active, incident?.id, incident?.smart_sos_session_id, renewUpload]);
 
   useEffect(() => {
-    if (active && incident) void beginAudio(incident.id);
+    if (active && incident) void beginMedia(incident.id);
     if (!active) {
-      void stopAudio();
+      void stopMedia();
       setAudioState("idle");
+      setCameraState("idle");
+      setLiveState("idle");
     }
     return () => {
-      if (!incidentRef.current || !ACTIVE.includes(incidentRef.current.status)) void stopAudio();
+      if (!incidentRef.current || !ACTIVE.includes(incidentRef.current.status)) void stopMedia();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, incident?.id]);
 
   useEffect(() => {
     return () => {
-      void stopAudio();
+      void stopMedia();
     };
-  }, [stopAudio]);
+  }, [stopMedia]);
 
   async function start() {
     setBusy(true);
@@ -313,8 +628,13 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
   }
 
   function setSeqAndCount() {
-    seqRef.current = 0;
+    audioSeqRef.current = 0;
+    videoSeqRef.current = 0;
     setAudioChunks(0);
+    setVideoChunks(0);
+    setAudioNote("");
+    setVideoNote("");
+    setLiveNote("");
   }
 
   async function end() {
@@ -322,9 +642,10 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
     setBusy(true);
     setError("");
     try {
-      // Wait for the final clip to upload, then end and let WeMove finalize the recording.
-      await stopAudio();
+      // Wait for the final clips to upload, then end and let WeMove finalize the recording.
+      await stopMedia();
       setAudioState("idle");
+      setCameraState("idle");
       const res = await fetch(`/api/safety/sos/${incident.id}/end`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "Ended by user" }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not end SOS");
@@ -370,8 +691,26 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
             {audioState === "live"
               ? `${audioChunks} clip${audioChunks === 1 ? "" : "s"} saved${upload ? " (direct to Smart SOS)" : incident.status === "active_local" ? "" : " (via WeMove relay)"}`
               : audioState === "starting" ? "requesting microphone…" : audioState === "unavailable" ? "microphone unavailable — location still shared" : "not started"}
-            {mediaNote ? <div className="mt-0.5 text-red-700">{mediaNote}</div> : null}
+            {audioNote ? <div className="mt-0.5 text-red-700">{audioNote}</div> : null}
+          </div>
+          <div className="rounded-lg bg-white/70 px-3 py-2">
+            <span className="font-semibold">Live video:</span>{" "}
+            {liveState === "live"
+              ? "streaming live to the safety desk"
+              : liveState === "connecting"
+                ? "connecting…"
+                : liveState === "unavailable"
+                  ? liveNote || "live stream unavailable"
+                  : incident.status === "active_local" ? "unavailable in local mode" : "not started"}
+            {liveNote && liveState !== "unavailable" ? <div className="mt-0.5 text-red-700">{liveNote}</div> : null}
             {livekit?.room ? <div className="mt-0.5 text-red-700">Viewer room: {livekit.room}</div> : null}
+          </div>
+          <div className="rounded-lg bg-white/70 px-3 py-2">
+            <span className="font-semibold">Video clips:</span>{" "}
+            {cameraState === "live"
+              ? `${videoChunks} clip${videoChunks === 1 ? "" : "s"} saved${upload ? " (direct to Smart SOS)" : incident.status === "active_local" ? "" : " (via WeMove relay)"}`
+              : cameraState === "starting" ? "requesting camera…" : cameraState === "unavailable" ? "camera unavailable — live audio and location still run" : "not started"}
+            {videoNote ? <div className="mt-0.5 text-red-700">{videoNote}</div> : null}
           </div>
         </div>
         <p className="mt-2 text-[11px] text-red-700">Keep this screen open. You can also call local emergency services directly.</p>
@@ -390,7 +729,7 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="text-sm font-semibold text-red-700">Start SOS now? The safety desk will see your live location and audio.</div>
+          <div className="text-sm font-semibold text-red-700">Start SOS now? The safety desk will see your live location, live audio and live video.</div>
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={() => setConfirming(false)}><X className="h-3.5 w-3.5" /> Cancel</Button>
             <Button variant="danger" size="sm" onClick={start} disabled={busy}>{busy ? <Spinner /> : <Siren className="h-3.5 w-3.5" />} Start SOS</Button>

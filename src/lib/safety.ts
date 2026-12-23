@@ -7,6 +7,7 @@ import { smartSosConfig } from "./config";
 import {
   endSosSession,
   finalizeSosAudio,
+  mintPublisherToken,
   mintViewerToken,
   pushSosLocation,
   renewUploadToken,
@@ -213,25 +214,31 @@ export async function startSos(
 export async function renewSosUploadToken(
   incidentId: string,
   user: AuthUser
-): Promise<{ upload: SosUploadInfo | null; fallback: boolean; message?: string }> {
+): Promise<{ upload: SosUploadInfo | null; livekit: SosStartResult["livekit"]; fallback: boolean; message?: string }> {
   const incident = await one<SafetyIncidentRow>("SELECT * FROM safety_incidents WHERE id = $1", [incidentId]);
   if (!incident) throw notFound("Incident not found");
   if (incident.user_id !== user.id) throw forbidden();
   if (!["active", "active_local"].includes(incident.status)) throw badRequest("SOS is not active");
   const sessionId = incident.smart_sos_session_id;
   if (!sessionId || sessionId.startsWith("mock_")) {
-    return { upload: null, fallback: true, message: "Smart SOS is unavailable; audio uses the WeMove relay." };
+    return { upload: null, livekit: null, fallback: true, message: "Smart SOS is unavailable; audio uses the WeMove relay." };
+  }
+  let livekit: SosStartResult["livekit"] = null;
+  try {
+    livekit = await mintPublisherToken(sessionId);
+  } catch {
+    // Live stream stays off if Smart SOS cannot mint a publisher token; clips still upload.
   }
   try {
     const res = await renewUploadToken(sessionId);
     const upload = uploadInfoFor(sessionId, res);
     if (upload) {
       await saveUploadToken(incident.id, upload);
-      return { upload, fallback: false };
+      return { upload, livekit, fallback: false };
     }
-    return { upload: null, fallback: true, message: "Smart SOS did not return an upload token." };
+    return { upload: null, livekit, fallback: true, message: "Smart SOS did not return an upload token." };
   } catch (err) {
-    return { upload: null, fallback: true, message: (err as Error).message };
+    return { upload: null, livekit, fallback: true, message: (err as Error).message };
   }
 }
 

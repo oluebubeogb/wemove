@@ -287,6 +287,22 @@ export async function finalizeSosAudio(sessionId: string): Promise<FinalizeAudio
   return partnerFetch(`/sessions/${encodeURIComponent(sessionId)}/audio/finalize`, { method: "POST", body: "{}" });
 }
 
+export type LiveKitPublisherToken = { token: string; url: string; room: string; expiresAt?: number; ttlSeconds?: number };
+
+/** Mint a fresh LiveKit publisher token so the browser can publish live audio/video. */
+export async function mintPublisherToken(sessionId: string, deviceId?: string): Promise<LiveKitPublisherToken> {
+  const cfg = smartSosConfig();
+  if (cfg.mock || sessionId.startsWith("mock_")) {
+    const s = mockStore().get(sessionId);
+    const room = s?.livekit.room || `sos-${sessionId.slice(5, 13)}`;
+    return { token: `mock_publisher_${randomUUID()}`, url: "wss://mock-livekit.local", room };
+  }
+  return partnerFetch<LiveKitPublisherToken>(`/sessions/${encodeURIComponent(sessionId)}/livekit/publisher`, {
+    method: "POST",
+    body: JSON.stringify({ device_id: deviceId || "wemove-web" }),
+  });
+}
+
 export async function mintViewerToken(sessionId: string, operatorId: string): Promise<Json> {
   const cfg = smartSosConfig();
   if (cfg.mock || sessionId.startsWith("mock_")) {
