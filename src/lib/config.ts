@@ -78,8 +78,11 @@ export function isAdminAllowListed(username: string, email?: string | null): boo
 }
 
 export function smartSosConfig() {
+  const baseUrl = (process.env.SMART_SOS_BASE_URL || "").replace(/\/+$/, "");
   return {
-    baseUrl: (process.env.SMART_SOS_BASE_URL || "").replace(/\/+$/, ""),
+    baseUrl,
+    // Browser-reachable Smart SOS origin for direct clip uploads. Defaults to the API base URL.
+    publicBaseUrl: (process.env.SMART_SOS_PUBLIC_URL || baseUrl).replace(/\/+$/, ""),
     apiKey: process.env.SMART_SOS_API_KEY || "",
     webhookSecret: process.env.SMART_SOS_WEBHOOK_SECRET || "",
     webhookPath: process.env.SMART_SOS_WEBHOOK_PATH || "/api/webhooks/smart-sos",

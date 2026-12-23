@@ -13,16 +13,34 @@ type Incident = {
   last_location?: { lat: number; lng: number; accuracy?: number | null; ts?: string } | null;
 };
 
+type UploadInfo = {
+  baseUrl: string;
+  sessionId: string;
+  uploadToken: string;
+  expiresAt: number | null;
+};
+
+const ACTIVE = ["active", "active_local", "starting"];
+const CLIP_MS = 58_000;
+
+function clipKey(incidentId: string, seq: number) {
+  return `${incidentId}-${seq}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 /**
  * Smart SOS control for an active trip. Starts a Smart SOS session through the
- * WeMove backend (keys never reach the browser), streams location every 4 s and
- * uploads short audio chunks. Falls back to a local safety-desk case if Smart
- * SOS is unreachable or disabled.
+ * WeMove backend (API key never reaches the browser), streams location every 4 s
+ * and records audio as separate complete clips (about 60 s each, no timeslice).
+ * Each clip uploads directly to Smart SOS with the short-lived upload token as
+ * X-Session-Token, ?seq=<n> and an Idempotency-Key. When no upload token is
+ * available (mock mode or fallback) clips relay through WeMove. A local
+ * safety-desk case is kept if Smart SOS is unreachable or disabled.
  */
 export default function SosPanel({ tripId, initialIncident }: { tripId: string; initialIncident?: Incident | null }) {
   const [confirming, setConfirming] = useState(false);
   const [incident, setIncident] = useState<Incident | null>(initialIncident ?? null);
   const [livekit, setLivekit] = useState<{ room?: string; url?: string } | null>(null);
+  const [upload, setUpload] = useState<UploadInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -30,12 +48,181 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
   const [lastPushAt, setLastPushAt] = useState<string>("");
   const [audioChunks, setAudioChunks] = useState(0);
   const [audioState, setAudioState] = useState<"idle" | "starting" | "live" | "unavailable">("idle");
+  const [mediaNote, setMediaNote] = useState("");
   const [geoState, setGeoState] = useState<"idle" | "live" | "unavailable">("idle");
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const clipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seqRef = useRef(0);
+  const uploadChainRef = useRef<Promise<void>>(Promise.resolve());
+  const stoppingRef = useRef(false);
+  const startingRef = useRef(false);
   const incidentRef = useRef<Incident | null>(initialIncident ?? null);
+  const uploadRef = useRef<UploadInfo | null>(null);
   incidentRef.current = incident;
-  const active = !!incident && ["active", "active_local", "starting"].includes(incident.status);
+  uploadRef.current = upload;
+  const active = !!incident && ACTIVE.includes(incident.status);
+
+  const renewUpload = useCallback(async (incidentId: string): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/safety/sos/${incidentId}/upload-token`, { method: "POST" });
+      if (!res.ok) return false;
+      const d = await res.json();
+      if (!d.upload) return false;
+      uploadRef.current = d.upload;
+      setUpload(d.upload);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const uploadClip = useCallback(async (incidentId: string, blob: Blob, seq: number) => {
+    const contentType = blob.type || "audio/webm";
+    const idem = clipKey(incidentId, seq);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const up = uploadRef.current;
+        if (up) {
+          const res = await fetch(`${up.baseUrl}/api/partner/v1/sessions/${encodeURIComponent(up.sessionId)}/audio?seq=${seq}`, {
+            method: "POST",
+            headers: { "Content-Type": contentType, "X-Session-Token": up.uploadToken, "Idempotency-Key": idem },
+            body: blob,
+          });
+          if (res.ok) {
+            setAudioChunks((c) => c + 1);
+            setMediaNote("");
+            return;
+          }
+          if (res.status === 401) {
+            // Upload token expired: mint a new one and retry the same clip.
+            if (await renewUpload(incidentId)) continue;
+          } else if (res.status === 403) {
+            // Origin not allowed for direct upload: fall back to the WeMove relay.
+            uploadRef.current = null;
+            setUpload(null);
+          } else if (res.status !== 408 && res.status !== 429 && res.status < 500) {
+            const body = await res.json().catch(() => ({}));
+            setMediaNote(`Audio clip ${seq} rejected by Smart SOS: ${body.message || body.error || res.status}`);
+            return;
+          }
+        }
+        // Relay through WeMove (mock mode or fallback when direct upload is not available).
+        const relay = await fetch(`/api/safety/sos/${incidentId}/audio?seq=${seq}`, {
+          method: "POST",
+          headers: { "Content-Type": contentType, "Idempotency-Key": idem },
+          body: blob,
+        });
+        if (relay.ok) {
+          setAudioChunks((c) => c + 1);
+          return;
+        }
+        if (relay.status >= 400 && relay.status < 500 && relay.status !== 408 && relay.status !== 429) {
+          const d = await relay.json().catch(() => ({}));
+          setMediaNote(d.error || d.message || `Audio clip ${seq} was not accepted`);
+          return;
+        }
+      } catch {
+        // Network error: retry the same clip with the same Idempotency-Key.
+      }
+      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+    }
+    setMediaNote(`Audio clip ${seq} could not be uploaded after retries.`);
+  }, [renewUpload]);
+
+  const queueUpload = useCallback((incidentId: string, blob: Blob, seq: number) => {
+    uploadChainRef.current = uploadChainRef.current.then(() => uploadClip(incidentId, blob, seq)).catch(() => {});
+  }, [uploadClip]);
+
+  // Starts one complete clip. When it stops, the next clip starts and the blob uploads.
+  const startClipRef = useRef<(incidentId: string) => void>(() => {});
+  startClipRef.current = (incidentId: string) => {
+    const stream = streamRef.current;
+    if (!stream || stoppingRef.current) return;
+    if (typeof MediaRecorder === "undefined") {
+      setAudioState("unavailable");
+      return;
+    }
+    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
+    let rec: MediaRecorder;
+    try {
+      rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    } catch {
+      setAudioState("unavailable");
+      return;
+    }
+    const parts: Blob[] = [];
+    rec.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) parts.push(ev.data);
+    };
+    rec.onstop = () => {
+      const type = rec.mimeType || mime || "audio/webm";
+      const blob = parts.length === 1 ? parts[0] : new Blob(parts, { type });
+      if (blob.size > 0) queueUpload(incidentId, blob, seqRef.current++);
+      if (recorderRef.current === rec) recorderRef.current = null;
+      if (!stoppingRef.current) startClipRef.current(incidentId);
+    };
+    recorderRef.current = rec;
+    // No timeslice: one complete, playable WebM/MP4 clip per stop.
+    rec.start();
+    if (clipTimerRef.current) clearTimeout(clipTimerRef.current);
+    clipTimerRef.current = setTimeout(() => {
+      try {
+        if (rec.state !== "inactive") rec.stop();
+      } catch {
+        // ignore
+      }
+    }, CLIP_MS);
+  };
+
+  const beginAudio = useCallback(async (incidentId: string) => {
+    if (streamRef.current || startingRef.current) return;
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setAudioState("unavailable");
+      return;
+    }
+    startingRef.current = true;
+    setAudioState("starting");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      stoppingRef.current = false;
+      startingRef.current = false;
+      setAudioState("live");
+      startClipRef.current(incidentId);
+    } catch {
+      startingRef.current = false;
+      setAudioState("unavailable");
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  }, []);
+
+  // Stops the current clip, keeps the stream open for nothing, and waits until the final clip is uploaded.
+  const stopAudio = useCallback((): Promise<void> => {
+    stoppingRef.current = true;
+    startingRef.current = false;
+    if (clipTimerRef.current) {
+      clearTimeout(clipTimerRef.current);
+      clipTimerRef.current = null;
+    }
+    const rec = recorderRef.current;
+    recorderRef.current = null;
+    let stopped: Promise<void> = Promise.resolve();
+    if (rec && rec.state !== "inactive") {
+      stopped = new Promise<void>((resolve) => {
+        rec.addEventListener("stop", () => resolve(), { once: true });
+      });
+      try {
+        rec.stop();
+      } catch {
+        stopped = Promise.resolve();
+      }
+    }
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    return stopped.then(() => uploadChainRef.current).then(() => undefined, () => undefined);
+  }, []);
 
   const pushLocation = useCallback(async () => {
     const inc = incidentRef.current;
@@ -72,54 +259,6 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
     );
   }, []);
 
-  const stopAudio = useCallback(() => {
-    try {
-      if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
-    } catch {
-      // ignore
-    }
-    recorderRef.current = null;
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-  }, []);
-
-  const startAudio = useCallback(async (incidentId: string) => {
-    if (audioState === "live" || audioState === "starting") return;
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setAudioState("unavailable");
-      return;
-    }
-    setAudioState("starting");
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
-      const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
-      recorderRef.current = rec;
-      rec.ondataavailable = async (ev) => {
-        if (!ev.data || ev.data.size === 0) return;
-        const cur = incidentRef.current;
-        if (!cur) return;
-        try {
-          const res = await fetch(`/api/safety/sos/${cur.id}/audio`, {
-            method: "POST",
-            headers: { "Content-Type": ev.data.type || "audio/webm" },
-            body: ev.data,
-          });
-          if (res.ok) setAudioChunks((c) => c + 1);
-        } catch {
-          // Audio is best-effort; location keeps flowing even on weak networks.
-        }
-      };
-      rec.start(4000);
-      setAudioState("live");
-      void incidentId;
-    } catch {
-      setAudioState("unavailable");
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-    }
-  }, [audioState]);
-
   useEffect(() => {
     if (!active) return;
     pushLocation();
@@ -127,21 +266,28 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
     return () => clearInterval(t);
   }, [active, pushLocation]);
 
+  // Active incident restored from the trip page: mint a fresh upload token for direct uploads.
   useEffect(() => {
-    if (active && incident) void startAudio(incident.id);
+    const inc = incidentRef.current;
+    if (!active || !inc?.smart_sos_session_id || inc.smart_sos_session_id.startsWith("mock_") || uploadRef.current) return;
+    void renewUpload(inc.id);
+  }, [active, incident?.id, incident?.smart_sos_session_id, renewUpload]);
+
+  useEffect(() => {
+    if (active && incident) void beginAudio(incident.id);
     if (!active) {
-      stopAudio();
+      void stopAudio();
       setAudioState("idle");
     }
     return () => {
-      if (!incidentRef.current || !["active", "active_local", "starting"].includes(incidentRef.current.status)) stopAudio();
+      if (!incidentRef.current || !ACTIVE.includes(incidentRef.current.status)) void stopAudio();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, incident?.id]);
 
   useEffect(() => {
     return () => {
-      stopAudio();
+      void stopAudio();
     };
   }, [stopAudio]);
 
@@ -154,6 +300,9 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
       if (!res.ok) throw new Error(data.error || "Could not start SOS");
       setIncident(data.incident);
       setLivekit(data.livekit || null);
+      setUpload(data.upload || null);
+      uploadRef.current = data.upload || null;
+      setSeqAndCount();
       setMessage(data.message || "SOS active");
       setConfirming(false);
     } catch (err) {
@@ -163,18 +312,24 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
     }
   }
 
+  function setSeqAndCount() {
+    seqRef.current = 0;
+    setAudioChunks(0);
+  }
+
   async function end() {
     if (!incident) return;
     setBusy(true);
     setError("");
     try {
+      // Wait for the final clip to upload, then end and let WeMove finalize the recording.
+      await stopAudio();
+      setAudioState("idle");
       const res = await fetch(`/api/safety/sos/${incident.id}/end`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "Ended by user" }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not end SOS");
-      stopAudio();
       setIncident({ ...incident, status: "ended" });
       setMessage(data.message || "SOS ended");
-      setAudioState("idle");
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -212,7 +367,10 @@ export default function SosPanel({ tripId, initialIncident }: { tripId: string; 
           </div>
           <div className="rounded-lg bg-white/70 px-3 py-2">
             <span className="font-semibold">Live audio:</span>{" "}
-            {audioState === "live" ? `${audioChunks} chunk${audioChunks === 1 ? "" : "s"} sent` : audioState === "starting" ? "requesting microphone…" : audioState === "unavailable" ? "microphone unavailable — location still shared" : "not started"}
+            {audioState === "live"
+              ? `${audioChunks} clip${audioChunks === 1 ? "" : "s"} saved${upload ? " (direct to Smart SOS)" : incident.status === "active_local" ? "" : " (via WeMove relay)"}`
+              : audioState === "starting" ? "requesting microphone…" : audioState === "unavailable" ? "microphone unavailable — location still shared" : "not started"}
+            {mediaNote ? <div className="mt-0.5 text-red-700">{mediaNote}</div> : null}
             {livekit?.room ? <div className="mt-0.5 text-red-700">Viewer room: {livekit.room}</div> : null}
           </div>
         </div>

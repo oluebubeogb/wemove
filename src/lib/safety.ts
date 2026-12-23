@@ -6,20 +6,75 @@ import type { AuthUser } from "./auth";
 import { smartSosConfig } from "./config";
 import {
   endSosSession,
+  finalizeSosAudio,
   mintViewerToken,
   pushSosLocation,
+  renewUploadToken,
   startSosSession,
 } from "./smart-sos";
 import type { BookingRow, SafetyIncidentRow, TripRow, VehicleRow } from "./types";
 
+/** Short-lived settings the browser needs to upload clips straight to Smart SOS. */
+export type SosUploadInfo = {
+  baseUrl: string;
+  sessionId: string;
+  uploadToken: string;
+  expiresAt: number | null;
+  maxAudioBytes: number;
+  clipSeconds: number;
+};
+
 export type SosStartResult = {
   incident: SafetyIncidentRow;
   livekit: { token: string; url: string; room: string } | null;
+  upload: SosUploadInfo | null;
   resumed: boolean;
   fallback: boolean;
   mock: boolean;
   message: string;
 };
+
+function uploadInfoFor(
+  sessionId: string,
+  res: { uploadToken?: string | null; uploadTokenExpiresAt?: number }
+): SosUploadInfo | null {
+  if (!res.uploadToken || sessionId.startsWith("mock_")) return null;
+  const cfg = smartSosConfig();
+  if (!cfg.publicBaseUrl) return null;
+  return {
+    baseUrl: cfg.publicBaseUrl,
+    sessionId,
+    uploadToken: res.uploadToken,
+    expiresAt: res.uploadTokenExpiresAt ?? null,
+    maxAudioBytes: 25 * 1024 * 1024,
+    clipSeconds: 60,
+  };
+}
+
+async function saveUploadToken(incidentId: string, upload: SosUploadInfo) {
+  await query(
+    "UPDATE safety_incidents SET smart_sos_upload_token = $2, smart_sos_upload_expires_at = $3 WHERE id = $1",
+    [incidentId, upload.uploadToken, upload.expiresAt ? new Date(upload.expiresAt).toISOString() : null]
+  );
+}
+
+/** Join saved audio clips into one recording on Smart SOS. Best-effort; never blocks closing locally. */
+async function finalizeSosRecording(sessionId: string | null | undefined, incidentId: string) {
+  if (!sessionId || sessionId.startsWith("mock_")) return null;
+  try {
+    const res = await finalizeSosAudio(sessionId);
+    if (res?.recording) {
+      await query(
+        "UPDATE safety_incidents SET recording_file = $2, metadata = metadata || $3 WHERE id = $1",
+        [incidentId, res.recording, JSON.stringify({ recording: { file: res.recording, bytes: res.bytes ?? null, chunks: res.chunks ?? null } })]
+      );
+    }
+    return res;
+  } catch (err) {
+    console.error("[safety] Smart SOS audio finalize failed:", (err as Error).message);
+    return null;
+  }
+}
 
 export async function startSos(
   user: AuthUser,
@@ -46,8 +101,11 @@ export async function startSos(
   );
   if (existing) {
     let livekit: SosStartResult["livekit"] = null;
-    if (existing.smart_sos_session_id && !existing.smart_sos_session_id.startsWith("mock_") && smartSosConfig().enabled) {
+    let upload: SosUploadInfo | null = null;
+    const sid = existing.smart_sos_session_id;
+    if (sid && !sid.startsWith("mock_") && smartSosConfig().enabled) {
       try {
+        // Same external_ref while active returns the existing session with a fresh upload token and LiveKit token.
         const s = await startSosSession({
           externalRef: existing.external_ref as string,
           deviceId: input.deviceId,
@@ -56,11 +114,13 @@ export async function startSos(
           forceNew: false,
         });
         if (s.livekit) livekit = s.livekit;
+        upload = uploadInfoFor(sid, s);
+        if (upload) await saveUploadToken(existing.id, upload);
       } catch {
-        // The active incident is still valid without a fresh publisher token.
+        // The active incident is still valid without a fresh publisher/upload token.
       }
     }
-    return { incident: existing, livekit, resumed: true, fallback: existing.status === "active_local", mock: smartSosConfig().mock, message: "SOS is already active. Safety desk has been alerted." };
+    return { incident: existing, livekit, upload, resumed: true, fallback: existing.status === "active_local", mock: smartSosConfig().mock, message: "SOS is already active. Safety desk has been alerted." };
   }
 
   const vehicle = trip.vehicle_id ? await one<VehicleRow>("SELECT * FROM vehicles WHERE id = $1", [trip.vehicle_id]) : null;
@@ -90,6 +150,7 @@ export async function startSos(
 
   let fallback = false;
   let livekit: SosStartResult["livekit"] = null;
+  let upload: SosUploadInfo | null = null;
   let sessionId: string | null = null;
   let message = "SOS active. Live location is sharing with the safety desk.";
   const cfg = smartSosConfig();
@@ -107,6 +168,7 @@ export async function startSos(
       });
       sessionId = res.sessionId;
       livekit = res.livekit || null;
+      upload = uploadInfoFor(sessionId, res);
       message = "SOS active. Smart SOS is streaming live location and media to the safety desk.";
     } catch (err) {
       fallback = true;
@@ -116,13 +178,18 @@ export async function startSos(
 
   const status = fallback ? "active_local" : "active";
   const updated = await query<SafetyIncidentRow>(
-    `UPDATE safety_incidents SET smart_sos_session_id = $2, status = $3, livekit_room = $4, metadata = metadata || $5 WHERE id = $1 RETURNING *`,
+    `UPDATE safety_incidents SET smart_sos_session_id = $2, status = $3, livekit_room = $4, metadata = metadata || $5,
+       smart_sos_upload_token = COALESCE($6, smart_sos_upload_token),
+       smart_sos_upload_expires_at = COALESCE($7, smart_sos_upload_expires_at)
+     WHERE id = $1 RETURNING *`,
     [
       incident.id,
       sessionId,
       status,
       livekit?.room || null,
       JSON.stringify(fallback ? { smartSosError: cfg.enabled ? "Smart SOS unreachable" : "Smart SOS disabled - local safety desk case only" } : {}),
+      upload?.uploadToken ?? null,
+      upload?.expiresAt ? new Date(upload.expiresAt).toISOString() : null,
     ]
   );
 
@@ -139,7 +206,33 @@ export async function startSos(
     );
   }
 
-  return { incident: updated.rows[0], livekit, resumed: false, fallback, mock: cfg.mock, message };
+  return { incident: updated.rows[0], livekit, upload, resumed: false, fallback, mock: cfg.mock, message };
+}
+
+/** Mint a fresh Smart SOS upload token for the caller's active incident (keeps the API key server-side). */
+export async function renewSosUploadToken(
+  incidentId: string,
+  user: AuthUser
+): Promise<{ upload: SosUploadInfo | null; fallback: boolean; message?: string }> {
+  const incident = await one<SafetyIncidentRow>("SELECT * FROM safety_incidents WHERE id = $1", [incidentId]);
+  if (!incident) throw notFound("Incident not found");
+  if (incident.user_id !== user.id) throw forbidden();
+  if (!["active", "active_local"].includes(incident.status)) throw badRequest("SOS is not active");
+  const sessionId = incident.smart_sos_session_id;
+  if (!sessionId || sessionId.startsWith("mock_")) {
+    return { upload: null, fallback: true, message: "Smart SOS is unavailable; audio uses the WeMove relay." };
+  }
+  try {
+    const res = await renewUploadToken(sessionId);
+    const upload = uploadInfoFor(sessionId, res);
+    if (upload) {
+      await saveUploadToken(incident.id, upload);
+      return { upload, fallback: false };
+    }
+    return { upload: null, fallback: true, message: "Smart SOS did not return an upload token." };
+  } catch (err) {
+    return { upload: null, fallback: true, message: (err as Error).message };
+  }
 }
 
 export async function pushSosLocationPoint(
@@ -190,6 +283,8 @@ export async function endSos(incidentId: string, actor: { id: string; roles: str
     } catch (err) {
       console.error("[safety] Smart SOS end call failed (closing locally):", (err as Error).message);
     }
+    // Join the saved audio clips into one recording (Smart SOS keeps the clips too).
+    await finalizeSosRecording(incident.smart_sos_session_id, incident.id);
   }
   const updated = await query<SafetyIncidentRow>(
     "UPDATE safety_incidents SET status = 'ended', ended_at = now(), ended_by = $2 WHERE id = $1 RETURNING *",
@@ -221,12 +316,19 @@ export async function getViewerToken(incidentId: string, operatorId: string) {
   }
 }
 
-/** Apply a verified Smart SOS webhook event to the WeMove incident record. */
+/**
+ * Apply a verified Smart SOS webhook event to the WeMove incident record.
+ * Smart SOS payloads look like { event: "session.ended", ts, session: {...}, endedBy? }.
+ * Older test payloads with { type, data: {...} } are still accepted.
+ */
 export async function applySmartSosWebhook(event: Record<string, unknown>): Promise<{ handled: boolean; action: string }> {
-  const type = String(event.type || event.event || "");
-  const data = (event.data && typeof event.data === "object" ? event.data : event) as Record<string, unknown>;
-  const sessionId = String(data.sessionId || data.session_id || event.sessionId || event.session_id || "");
-  const externalRef = String(data.externalRef || data.external_ref || event.externalRef || event.external_ref || "");
+  const flat = event as Record<string, unknown>;
+  const type = String(flat.event || flat.type || "");
+  const raw = (flat.session && typeof flat.session === "object" ? flat.session : null)
+    ?? (flat.data && typeof flat.data === "object" ? flat.data : event);
+  const data = raw as Record<string, unknown>;
+  const sessionId = String(data.sessionId || data.session_id || flat.sessionId || flat.session_id || "");
+  const externalRef = String(data.externalRef || data.external_ref || flat.externalRef || flat.external_ref || "");
 
   const incident = sessionId
     ? await one<SafetyIncidentRow>("SELECT * FROM safety_incidents WHERE smart_sos_session_id = $1 LIMIT 1", [sessionId])
@@ -240,17 +342,24 @@ export async function applySmartSosWebhook(event: Record<string, unknown>): Prom
 
   if (type === "session.ended" || shortType === "ended") {
     if (["ended", "closed", "cancelled"].includes(incident.status)) return { handled: true, action: "already_ended" };
+    const rawEndedAt = data.endedAt ?? data.ended_at ?? flat.endedAt ?? flat.ended_at ?? null;
+    const endedAt = typeof rawEndedAt === "number" && Number.isFinite(rawEndedAt)
+      ? new Date(rawEndedAt).toISOString()
+      : (typeof rawEndedAt === "string" && rawEndedAt ? rawEndedAt : null);
+    const endedBy = String(data.endedBy || data.ended_by || flat.endedBy || flat.ended_by || "smart_sos");
     await query("UPDATE safety_incidents SET status = 'ended', ended_at = COALESCE($2::timestamptz, now()), ended_by = COALESCE($3, 'smart_sos') WHERE id = $1", [
-      incident.id, (data.endedAt as string) || (data.ended_at as string) || null, (data.endedBy as string) || (data.ended_by as string) || "smart_sos",
+      incident.id, endedAt, endedBy,
     ]);
     await query("INSERT INTO audit_events (actor_id, action, entity_type, entity_id, details) VALUES (NULL,'sos.webhook.ended','safety_incident',$1,$2)", [
       incident.id, JSON.stringify({ sessionId, externalRef, rawType: type }),
     ]);
     if (incident.trip_id) {
       await query("INSERT INTO trip_events (trip_id, type, actor_role, payload) VALUES ($1,'sos_ended','system',$2)", [
-        incident.trip_id, JSON.stringify({ incidentId: incident.id, endedBy: "smart_sos" }),
+        incident.trip_id, JSON.stringify({ incidentId: incident.id, endedBy }),
       ]);
     }
+    // The session was ended on the Smart SOS side; join saved audio clips into one recording.
+    await finalizeSosRecording(incident.smart_sos_session_id || sessionId || null, incident.id);
     return { handled: true, action: "incident_ended" };
   }
 

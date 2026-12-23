@@ -19,6 +19,7 @@ export const GET = api(async () => {
       configured: !!(cfg.baseUrl && cfg.apiKey && cfg.webhookSecret),
       webhookPath: cfg.webhookPath,
       callbackUrl: cfg.callbackUrl,
+      publicBaseUrl: cfg.publicBaseUrl,
       postEndUploadWindowMinutes: cfg.postEndUploadWindowMinutes,
       timeoutMs: cfg.timeoutMs,
     },

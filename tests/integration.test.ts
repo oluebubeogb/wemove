@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import type { AuthUser } from "../src/lib/auth";
@@ -68,9 +68,12 @@ beforeAll(async () => {
   };
   db.setDbForTests(adapter as unknown as import("../src/lib/db").Queryable);
 
-  // Apply the real migration (skip the optional PostGIS extension line; polygons are evaluated in JS).
-  const migration = readFileSync(path.join(process.cwd(), "db", "migrations", "001_init.sql"), "utf8").replace(/^CREATE EXTENSION[^;]*;/gm, "");
-  await pg.exec(migration);
+  // Apply all real migrations in order (skip the optional PostGIS extension line; polygons are evaluated in JS).
+  const migrationDir = path.join(process.cwd(), "db", "migrations");
+  for (const file of readdirSync(migrationDir).filter((f) => f.endsWith(".sql")).sort()) {
+    const migration = readFileSync(path.join(migrationDir, file), "utf8").replace(/^CREATE EXTENSION[^;]*;/gm, "");
+    await pg.exec(migration);
+  }
 
   // ---------- Minimal pilot fixtures (same shape as scripts/seed.ts) ----------
   const lagosState = [[2.70, 6.30], [4.10, 6.30], [4.10, 6.80], [2.70, 6.80]];
@@ -233,7 +236,8 @@ describe("WeMove core journey (PGlite integration)", () => {
     const count = await scalar("SELECT COUNT(*) FROM safety_locations WHERE incident_id = $1", [incidentId]);
     expect(Number(count)).toBe(2);
 
-    const ended = await safety.applySmartSosWebhook({ type: "session.ended", data: { sessionId, endedBy: "operator" } });
+    // Smart SOS sends session events as { event, ts, session: {...}, endedBy }.
+    const ended = await safety.applySmartSosWebhook({ event: "session.ended", ts: Date.now(), session: { sessionId, externalRef: sos.incident.external_ref, endedAt: Date.now() }, endedBy: "operator" });
     expect(ended).toEqual({ handled: true, action: "incident_ended" });
     const inc = await db.one<{ status: string }>("SELECT status FROM safety_incidents WHERE id = $1", [incidentId]);
     expect(inc?.status).toBe("ended");

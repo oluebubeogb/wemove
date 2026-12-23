@@ -169,6 +169,9 @@ export type SafetyIncidentRow = {
   ended_by: string | null;
   last_location: { lat: number; lng: number; accuracy?: number; ts?: string } | null;
   livekit_room: string | null;
+  smart_sos_upload_token?: string | null;
+  smart_sos_upload_expires_at?: string | null;
+  recording_file?: string | null;
   metadata: Record<string, unknown>;
   created_at: string;
 };

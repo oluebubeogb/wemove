@@ -3,9 +3,11 @@ import { smartSosConfig } from "./config";
 
 /**
  * Smart SOS Partner API bridge.
- * All calls happen server-side only. API keys and webhook secrets never reach
- * the browser. When SMART_SOS_MOCK=true a local in-memory emulator is used so
- * the full flow can be demonstrated without a live Smart SOS instance.
+ * All API-key calls happen server-side only. API keys and webhook secrets never
+ * reach the browser. Browser audio clips upload directly to Smart SOS with a
+ * short-lived upload token (X-Session-Token). When SMART_SOS_MOCK=true a local
+ * in-memory emulator is used so the full flow can be demonstrated without a
+ * live Smart SOS instance.
  */
 
 type Json = Record<string, unknown>;
@@ -38,9 +40,11 @@ export const MOCK_WEBHOOK_SECRET = "whsec_mock_wemove_dev";
 
 export class SmartSosError extends Error {
   status?: number;
-  constructor(message: string, status?: number) {
+  code?: string;
+  constructor(message: string, status?: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -68,8 +72,9 @@ async function partnerFetch<T = Json>(path: string, init: RequestInit = {}): Pro
       body = { raw: text };
     }
     if (!res.ok) {
-      const msg = (body as Json)?.error || (body as Json)?.message || `Smart SOS request failed (${res.status})`;
-      throw new SmartSosError(String(msg), res.status);
+      const code = (body as Json)?.error as string | undefined;
+      const msg = code || (body as Json)?.message || `Smart SOS request failed (${res.status})`;
+      throw new SmartSosError(String(msg), res.status, code ? String(code) : undefined);
     }
     return body as T;
   } catch (err) {
@@ -106,7 +111,13 @@ export type StartSosResponse = {
   externalRef: string;
   active: boolean;
   createdAt: string;
-  livekit?: { token: string; url: string; room: string };
+  livekit?: { token: string; url: string; room: string; expiresAt?: number; ttlSeconds?: number; identity?: string };
+  uploadToken?: string;
+  uploadTokenExpiresAt?: number;
+  uploadTokenTtlSeconds?: number;
+  mediaUploadOpen?: boolean;
+  mediaUploadUntil?: number | null;
+  duplicate?: boolean;
   mock?: boolean;
 };
 
@@ -180,18 +191,23 @@ export async function pushSosLocation(
   point: { lat: number; lng: number; accuracy?: number; speed?: number; ts?: string }
 ): Promise<Json> {
   const cfg = smartSosConfig();
+  const parsed = point.ts ? Date.parse(point.ts) : NaN;
+  const tsMs = Number.isFinite(parsed) ? parsed : Date.now();
   if (cfg.mock || sessionId.startsWith("mock_")) {
     const s = mockStore().get(sessionId);
-    if (s) s.locations.push({ ts: point.ts || new Date().toISOString(), ...point });
+    if (s) s.locations.push({ ts: new Date(tsMs).toISOString(), lat: point.lat, lng: point.lng, accuracy: point.accuracy, speed: point.speed });
     return { ok: true, mock: true };
   }
+  // Partner API fields: lat, lng, acc (accuracy in metres), speed (optional), ts (epoch ms).
+  const body: Json = { lat: point.lat, lng: point.lng, acc: point.accuracy ?? null, ts: tsMs };
+  if (typeof point.speed === "number") body.speed = point.speed;
   return partnerFetch(`/sessions/${encodeURIComponent(sessionId)}/location`, {
     method: "POST",
-    body: JSON.stringify(point),
+    body: JSON.stringify(body),
   });
 }
 
-export async function pushSosEvent(sessionId: string, type: string, data: Json = {}): Promise<Json> {
+export async function pushSosEvent(sessionId: string, type: string, data: Json = {}, message?: string): Promise<Json> {
   const cfg = smartSosConfig();
   if (cfg.mock || sessionId.startsWith("mock_")) {
     const s = mockStore().get(sessionId);
@@ -200,15 +216,22 @@ export async function pushSosEvent(sessionId: string, type: string, data: Json =
   }
   return partnerFetch(`/sessions/${encodeURIComponent(sessionId)}/events`, {
     method: "POST",
-    body: JSON.stringify({ type, data }),
+    body: JSON.stringify({ type, ...(message ? { message } : {}), data }),
   });
 }
 
+export type MediaUploadOpts = { seq?: number; idempotencyKey?: string; cam?: string };
+
+/**
+ * Upload one complete, playable clip (server-side, with the API key).
+ * Browsers upload directly with the upload token instead; this is the relay/fallback path.
+ */
 export async function pushSosMedia(
   sessionId: string,
   kind: "audio" | "video",
-  body: BodyInit,
-  contentType: string
+  body: BodyInit | Buffer,
+  contentType: string,
+  opts: MediaUploadOpts = {}
 ): Promise<Json> {
   const cfg = smartSosConfig();
   if (cfg.mock || sessionId.startsWith("mock_")) {
@@ -219,11 +242,49 @@ export async function pushSosMedia(
     }
     return { ok: true, mock: true };
   }
-  return partnerFetch(`/sessions/${encodeURIComponent(sessionId)}/${kind}`, {
+  const q = new URLSearchParams();
+  if (typeof opts.seq === "number") q.set("seq", String(opts.seq));
+  if (kind === "video" && opts.cam) q.set("cam", opts.cam);
+  const qs = q.toString();
+  const headers: Record<string, string> = { "Content-Type": contentType };
+  if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
+  return partnerFetch(`/sessions/${encodeURIComponent(sessionId)}/${kind}${qs ? `?${qs}` : ""}`, {
     method: "POST",
-    headers: { "Content-Type": contentType },
-    body,
+    headers,
+    body: body as BodyInit,
   });
+}
+
+export type RenewUploadTokenResponse = {
+  sessionId: string;
+  uploadToken: string | null;
+  uploadTokenExpiresAt?: number;
+  uploadTokenTtlSeconds?: number;
+  mock?: boolean;
+};
+
+/** Mint a fresh short-lived upload token for browser clip uploads (API key stays server-side). */
+export async function renewUploadToken(sessionId: string): Promise<RenewUploadTokenResponse> {
+  const cfg = smartSosConfig();
+  if (cfg.mock || sessionId.startsWith("mock_")) return { sessionId, uploadToken: null, mock: true };
+  return partnerFetch(`/sessions/${encodeURIComponent(sessionId)}/upload-token`, { method: "POST", body: "{}" });
+}
+
+export type FinalizeAudioResponse = {
+  ok: boolean;
+  recording?: string;
+  chunks?: number;
+  bytes?: number;
+  codec?: string;
+  keptChunks?: boolean;
+  mock?: boolean;
+};
+
+/** Join all saved audio clips of a session into one recording on the Smart SOS side. */
+export async function finalizeSosAudio(sessionId: string): Promise<FinalizeAudioResponse> {
+  const cfg = smartSosConfig();
+  if (cfg.mock || sessionId.startsWith("mock_")) return { ok: true, mock: true };
+  return partnerFetch(`/sessions/${encodeURIComponent(sessionId)}/audio/finalize`, { method: "POST", body: "{}" });
 }
 
 export async function mintViewerToken(sessionId: string, operatorId: string): Promise<Json> {
